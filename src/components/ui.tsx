@@ -1,5 +1,5 @@
 import { CircleCheck, CircleX, Info, OctagonAlert, TriangleAlert, X } from 'lucide-react'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 export type Status = 'good' | 'info' | 'warning' | 'serious' | 'critical'
@@ -32,6 +32,7 @@ export function Modal({
   wide?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
   useEffect(() => {
     const d = ref.current
     if (!d) return
@@ -40,9 +41,9 @@ export function Modal({
   }, [open])
   // body로 옮겨 그린다. 사이드 패널 안에 두면 열 때 패널 스크롤이 움직인다
   return createPortal(
-    <dialog ref={ref} className={`modal${wide ? ' wide' : ''}`} onClose={onClose} onCancel={onClose}>
+    <dialog ref={ref} className={`modal${wide ? ' wide' : ''}`} aria-labelledby={titleId} onClose={onClose} onCancel={onClose}>
       <header className="modal-head">
-        <h2>{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         <button className="icon-btn" onClick={onClose} aria-label="닫기">
           <X size={18} />
         </button>

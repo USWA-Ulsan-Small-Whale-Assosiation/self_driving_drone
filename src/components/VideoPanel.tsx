@@ -1,4 +1,4 @@
-import { Expand, Maximize2, Minimize2, X } from 'lucide-react'
+import { Expand, Maximize2, Minimize2, RotateCw, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { VideoSource } from '../types'
 import { startMockCamera } from '../video/mockCamera'
@@ -23,6 +23,8 @@ export function VideoPanel({
 }) {
   const rootRef = useRef<HTMLElement>(null)
   const [state, setState] = useState<State>({ kind: 'connecting' })
+  const [reconnect, setReconnect] = useState(0)
+  const [fullscreenError, setFullscreenError] = useState(false)
 
   // 크게 보기 상태에서 Esc로 되돌린다
   useEffect(() => {
@@ -37,7 +39,7 @@ export function VideoPanel({
   const live = state.kind === 'live'
   return (
     <section ref={rootRef} className={`video-panel${expanded ? ' expanded' : ''}`} aria-label="기체 카메라 영상">
-      {source.kind === 'mjpeg' ? <MjpegView url={source.url} onState={setState} /> : <MockView onState={setState} />}
+      {source.kind === 'mjpeg' ? <MjpegView key={reconnect} url={source.url} onState={setState} /> : <MockView key={reconnect} onState={setState} />}
 
       {!live && (
         <div className="video-state" role="status">
@@ -56,9 +58,10 @@ export function VideoPanel({
       )}
 
       <div className="video-bar">
-        <span className={`live-badge${live ? ' on' : ''}`}>{live ? 'LIVE' : '대기'}</span>
-        <span className="video-stats">ESP 카메라</span>
+        <span className={`live-badge${live ? ' on' : ''}`}>{live ? source.kind === 'mock' ? '모의 영상' : '영상 연결' : '연결 대기'}</span>
+        <span className="video-stats">기체 카메라</span>
         <span className="video-tools">
+          <button className="vbtn" onClick={() => { setState({ kind: 'connecting' }); setReconnect((n) => n + 1) }} title="영상 다시 연결" aria-label="영상 다시 연결"><RotateCw size={14} /></button>
           <button
             className="vbtn"
             onClick={() => onExpandedChange(!expanded)}
@@ -69,7 +72,12 @@ export function VideoPanel({
           </button>
           <button
             className="vbtn"
-            onClick={() => void rootRef.current?.requestFullscreen?.()}
+            onClick={() => {
+              setFullscreenError(false)
+              const request = rootRef.current?.requestFullscreen?.()
+              if (request) void request.catch(() => setFullscreenError(true))
+              else setFullscreenError(true)
+            }}
             title="전체 화면"
             aria-label="전체 화면"
           >
@@ -80,6 +88,7 @@ export function VideoPanel({
           </button>
         </span>
       </div>
+      <div className="video-caption">{fullscreenError ? <span role="status">전체 화면을 사용할 수 없습니다. 크게 보기를 이용하세요.</span> : source.kind === 'mock' ? '시뮬레이션 화면 · 실제 카메라 영상 아님' : 'ESP 카메라 · MJPEG 스트림'}</div>
     </section>
   )
 }
@@ -96,8 +105,11 @@ function MjpegView({ url, onState }: { url: string; onState: (s: State) => void 
     let retryTimer: number | undefined
     const started = Date.now()
     let live = false
+    let retrying = false
 
     const retry = (reason: string) => {
+      if (retrying) return
+      retrying = true
       clearInterval(check)
       failures.current += 1
       const delaySec = Math.min(15, 2 ** failures.current)
@@ -128,7 +140,7 @@ function MjpegView({ url, onState }: { url: string; onState: (s: State) => void 
   }, [url, attempt, onState])
 
   const sep = url.includes('?') ? '&' : '?'
-  return <img ref={imgRef} className="video-frame" src={`${url}${sep}t=${attempt}`} alt="" />
+  return <img key={`${url}:${attempt}`} ref={imgRef} className="video-frame" src={`${url}${sep}t=${attempt}`} alt="기체 카메라 영상" />
 }
 
 function MockView({ onState }: { onState: (s: State) => void }) {

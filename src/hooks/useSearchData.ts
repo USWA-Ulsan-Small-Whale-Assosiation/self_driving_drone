@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorMessage, type SearchApi } from '../api/types'
 import { config, STALE_AFTER_MS } from '../config'
 import { distanceM } from '../lib/geo'
@@ -16,7 +16,7 @@ export interface SearchData {
   lastOkAt: number | null // 마지막으로 상태를 받은 시각 (브라우저 시계)
   ageMs: number | null
   error: string | null
-  refresh: () => void
+  refresh: () => Promise<void>
 }
 
 const MAX_TRACK = 3000
@@ -37,6 +37,7 @@ export function useSearchData(api: SearchApi): SearchData {
   const [track, setTrack] = useState<LatLng[]>([])
   const [lastOkAt, setLastOkAt] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const refreshRef = useRef<(() => Promise<void>) | null>(null)
   const now = useNow(1000)
 
   useEffect(() => {
@@ -45,7 +46,7 @@ export function useSearchData(api: SearchApi): SearchData {
     let findingsSince = 0
     let sessionId: string | null = null
 
-    // 응답이 온 뒤에 다음 요청을 예약해 요청이 겹치지 않게 한다
+    // 응답 뒤에 다음 주기 조회를 예약해 주기 조회끼리는 겹치지 않게 한다
     const loop = (fn: () => Promise<void>, ms: number) => {
       const run = async () => {
         await fn()
@@ -59,7 +60,27 @@ export function useSearchData(api: SearchApi): SearchData {
       void run()
     }
 
-    loop(async () => {
+    // 명령 직후에는 이전 요청이 끝난 뒤 새로 조회한다.
+    // 주기 조회는 대기 중인 요청을 함께 기다려 명령 응답을 밀어내지 않는다.
+    const serialReader = (read: () => Promise<void>) => {
+      let pending: Promise<void> | null = null
+      const refresh = () => {
+        const run = async () => {
+          if (alive) await read()
+        }
+        const next = pending ? pending.then(run, run) : run()
+        pending = next
+        const clear = () => {
+          if (pending === next) pending = null
+        }
+        void next.then(clear, clear)
+        return next
+      }
+      return { refresh, poll: () => pending ?? refresh() }
+    }
+
+    // 명령 직후 조회와 주기 조회는 같은 경로로 반영한다.
+    const readStatus = async () => {
       try {
         const s = await api.getStatus()
         if (!alive) return
@@ -82,7 +103,24 @@ export function useSearchData(api: SearchApi): SearchData {
       } catch (e) {
         if (alive) setError(errorMessage(e))
       }
-    }, config.pollMs)
+    }
+
+    const readChat = async () => {
+      try {
+        const list = await api.listChat()
+        if (alive) setChat(list)
+      } catch {
+        // 연결 상태는 상태 조회가 대표해서 보여준다
+      }
+    }
+
+    const statusReader = serialReader(readStatus)
+    const chatReader = serialReader(readChat)
+    refreshRef.current = async () => {
+      await Promise.all([statusReader.refresh(), chatReader.refresh()])
+    }
+
+    loop(statusReader.poll, config.pollMs)
 
     loop(async () => {
       try {
@@ -96,28 +134,19 @@ export function useSearchData(api: SearchApi): SearchData {
     }, config.pollMs * 2)
 
     // 다른 화면에서 보낸 메시지도 보이도록 채팅도 주기적으로 받는다
-    loop(async () => {
-      try {
-        const list = await api.listChat()
-        if (alive) setChat(list)
-      } catch {
-        // 위와 같음
-      }
-    }, 3000)
+    loop(chatReader.poll, 3000)
 
     return () => {
       alive = false
+      refreshRef.current = null
       timers.forEach((id) => clearTimeout(id))
     }
   }, [api])
 
   // 시작·중지·채팅 직후 주기 조회를 기다리지 않고 다시 받는다
-  const refresh = useCallback(() => {
-    api.getStatus().then(setStatus, () => {})
-    api.listChat().then(setChat, () => {})
-  }, [api])
+  const refresh = useCallback(() => refreshRef.current?.() ?? Promise.resolve(), [])
 
-  const age = lastOkAt === null ? null : now - lastOkAt
+  const age = lastOkAt === null ? null : Math.max(0, now - lastOkAt)
   let link: LinkState
   if (age === null) link = error ? 'down' : 'connecting'
   else if (age < STALE_AFTER_MS) link = 'ok'

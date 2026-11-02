@@ -1,4 +1,4 @@
-import { Bot, ImagePlus, SendHorizontal, Trash2, X } from 'lucide-react'
+import { Bot, ImagePlus, LoaderCircle, SendHorizontal, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { errorMessage } from '../api/types'
 import { formatTime } from '../lib/labels'
@@ -42,7 +42,7 @@ export function TargetChat({
   }, [image])
 
   const pick = (file: File | undefined) => {
-    if (!file) return
+    if (!file || busy || disabled) return
     if (!file.type.startsWith('image/')) {
       setError('사진 파일만 올릴 수 있습니다.')
       return
@@ -71,11 +71,15 @@ export function TargetChat({
   }
 
   const clear = async () => {
+    if (busy || disabled || !canClear) return
+    setBusy(true)
     setError(null)
     try {
       await onClear()
     } catch (e) {
       setError(errorMessage(e))
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -89,12 +93,12 @@ export function TargetChat({
   return (
     <div className="chat">
       <div className="chat-head">
-        <span className="section-label">무엇을 찾을까요?</span>
+        <span className="section-label">대상 설명</span>
         {hasTarget && (
           <button
             className="btn small ghost"
             onClick={() => void clear()}
-            disabled={!canClear || disabled}
+            disabled={!canClear || disabled || busy}
             title={canClear ? '탐색 대상을 처음부터 다시 정합니다' : '탐색 중에는 지울 수 없습니다'}
           >
             <Trash2 size={14} aria-hidden="true" />
@@ -106,10 +110,11 @@ export function TargetChat({
       <ol ref={listRef} className="chat-list" aria-live="polite">
         {chat.length === 0 && (
           <li className="chat-empty">
-            <p>찾을 대상을 글로 설명하거나 사진을 올리세요. 여러 번 보내면 조건이 더해집니다.</p>
+            <h2>찾을 대상</h2>
+            <p>옷차림·색상·모양을 입력하거나 참고 사진을 첨부하세요.</p>
             <div className="chat-examples">
               {EXAMPLES.map((ex) => (
-                <button key={ex} className="chip-btn" onClick={() => setText(ex)} disabled={disabled}>
+                <button key={ex} className="chip-btn" onClick={() => { setText(ex); document.getElementById('target-description')?.focus() }} disabled={disabled || busy}>
                   {ex}
                 </button>
               ))}
@@ -149,7 +154,7 @@ export function TargetChat({
           <div className="attach">
             <img src={image.url} alt="보낼 참고 사진" />
             <span className="attach-name">{image.file.name}</span>
-            <button type="button" className="icon-btn small" onClick={() => setImage(null)} aria-label="사진 빼기">
+            <button type="button" className="icon-btn small" onClick={() => setImage(null)} disabled={busy} aria-label="사진 빼기">
               <X size={14} />
             </button>
           </div>
@@ -176,6 +181,7 @@ export function TargetChat({
             }}
           />
           <textarea
+            id="target-description"
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
@@ -194,11 +200,11 @@ export function TargetChat({
             }}
             rows={1}
             placeholder={disabled ? '서버에 연결되면 보낼 수 있습니다' : '예: 빨간 모자를 쓴 사람'}
-            disabled={disabled}
+            disabled={disabled || busy}
             aria-label="찾을 대상 설명"
           />
           <button type="submit" className="icon-btn send" disabled={disabled || busy || (!text.trim() && !image)} aria-label="보내기">
-            <SendHorizontal size={18} />
+            {busy ? <LoaderCircle size={18} className="spin" /> : <SendHorizontal size={18} />}
           </button>
         </div>
         {error && (
@@ -208,6 +214,7 @@ export function TargetChat({
           </p>
         )}
       </form>
+      <p className="composer-hint">{hasTarget ? '추가로 보내면 탐색 조건에 반영됩니다.' : '글·사진으로 조건을 추가할 수 있습니다.'}<span>Enter 전송 · Shift+Enter 줄바꿈</span></p>
     </div>
   )
 }
