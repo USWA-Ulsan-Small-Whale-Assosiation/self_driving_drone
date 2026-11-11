@@ -1,0 +1,368 @@
+/* 지도 담당: 지도 칸의 겉모습 — 오른쪽 세로 도구 줄, 그리기 도구, 아래 정보 줄(축척·좌표·상태),
+   휴대폰 도구 묶음, Leaflet 모양(축척·출처·툴팁), 핀·기체 표식·범위·경로.
+   지도 위 도구는 위성 사진 위에 놓이므로 테마와 관계없이 어둡다 (영상 위 HUD와 같은 원칙).
+   골격이 주는 것: .view.view-map[data-slot] 칸, --reserve-* 변수, .app[data-bp] · .stage[data-pip|data-fab]. */
+
+.map-wrap {
+  /* 지도 위 색 (테마 무관) */
+  --m-plate: #121314;
+  --m-plate-hover: #1c1d20;
+  --m-plate-press: #26282c;
+  --m-plate-on: #182a46; /* 켜진 도구: plate 위 강조색 22% */
+  --m-border: #2e3136;
+  --m-sep: #26282c;
+  --m-ink: #f2f3f5;
+  --m-ink-2: #b4b9c0;
+  --m-ink-3: #80868f;
+  --m-off: rgb(180 185 192 / .34); /* 꺼진 도구 (불투명도 .4와 같은 밝기, 툴팁은 흐려지지 않게) */
+  --m-accent: #2f7cf6;
+  --m-accent-ink: #7db1ff;
+  --m-teal: #22d3ee;
+  --m-live: #34d399;
+  --m-pin: #ffd400;
+  --m-foot: 24px;
+  --m-foot-bg: rgb(0 0 0 / .7);
+  --m-foot-ink: rgb(255 255 255 / .72);
+  --m-foot-ink-strong: rgb(255 255 255 / .9);
+  --m-tool: 32px;
+  --m-tools-w: 56px; /* 오른쪽 도구 줄이 차지하는 폭 (8 + 40 + 8) */
+
+  position: absolute; inset: 0;
+  container: map / size;
+  overflow: hidden;
+  font-family: var(--font);
+}
+
+/* ── Leaflet 바탕 ─────────────────────────────────────────────────── */
+.map-wrap .map { position: absolute; inset: 0; z-index: 0; isolation: isolate; background: #0f1011; font: 12px/1.5 var(--font); }
+.map-wrap .leaflet-container a { color: inherit; }
+:root:not([data-theme='light']) .map-wrap .tiles-street { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.35); }
+/* 밝은 화면 + 일반 지도: 옅은 지도 위에 검은 판은 너무 무겁다. 도구 판만 밝게 (위성 사진 위에서는 그대로 어둡게) */
+:root[data-theme='light'] .map-wrap[data-layer='street'] {
+  --m-plate: rgb(255 255 255 / .96);
+  --m-plate-hover: #eef0f3;
+  --m-plate-press: #e3e6ea;
+  --m-plate-on: #dde9fd;
+  --m-border: #d5d8dc;
+  --m-sep: #e1e4e8;
+  --m-ink: #1b1d20;
+  --m-ink-2: #4a4f57;
+  --m-ink-3: #6b7078;
+  --m-off: rgb(74 79 87 / .34);
+  --m-accent-ink: #1559c4;
+  --m-foot-bg: rgb(255 255 255 / .86);
+  --m-foot-ink: rgb(27 29 32 / .78);
+  --m-foot-ink-strong: #1b1d20;
+  /* 옅은 지도 위에서는 밝은 청록이 묻힌다: 범위·경로를 테마의 짙은 청록으로, 경로 테두리는 흰색 */
+  --m-teal: var(--teal);
+}
+.map-wrap .leaflet-container:focus-visible { outline: 2px solid var(--m-accent); outline-offset: -2px; }
+.map-wrap .leaflet-container.lassoing { cursor: crosshair; touch-action: none; }
+.map-wrap .leaflet-interactive { cursor: pointer; }
+.map-wrap .leaflet-container.lassoing .leaflet-interactive { cursor: crosshair; }
+
+/* 그리는 동안 지도 가장자리에 강조색 테두리: 지금은 지도가 입력을 받는다는 표시 */
+.map-wrap[data-drawing]::after {
+  content: ''; position: absolute; inset: 0; z-index: 15;
+  border: 2px solid var(--m-accent); pointer-events: none;
+}
+
+/* 작은 창·숨김: 도구 없음 (TSX가 그리지 않는다). Leaflet 출처 줄도 숨긴다 */
+.map-wrap:is([data-slot='pip'], [data-slot='hidden']) .leaflet-control-container { display: none; }
+/* 휴대폰의 작은 창(112–128px): 44px 기체 표식과 핀이 창을 덮지 않게 줄이고 기체 둘레 원은 뺀다 (누르는 자리는 창 전체) */
+@container map (max-width: 160px) {
+  .map-wrap .pin, .map-wrap .drone-marker { scale: .6; }
+  .map-wrap .drone-halo { display: none; }
+}
+
+/* ── 툴팁 (탐지 핀, 지점 번호) ───────────────────────────────────── */
+.map-wrap .leaflet-tooltip {
+  padding: 5px 8px; border: 1px solid #33363b; border-radius: var(--r-1);
+  background: var(--m-plate); color: var(--m-ink); box-shadow: 0 4px 12px rgb(0 0 0 / .45);
+  font: 500 11px/16px var(--font); white-space: nowrap;
+}
+.map-wrap .leaflet-tooltip-top::before { border-top-color: #33363b; }
+.map-wrap .leaflet-tooltip-bottom::before { border-bottom-color: #33363b; }
+.map-tip { display: inline-flex; align-items: baseline; gap: 6px; }
+.map-tip-k { color: var(--m-ink-3); }
+.map-tip-v { color: var(--m-pin); font-weight: 560; }
+.map-tip-t { color: var(--m-ink-2); font: 500 11px/1 var(--mono); }
+
+/* ── 표식: 범위 · 경로 · 그리는 선 · 지점 ───────────────────────────── */
+.map-wrap path.area { fill: var(--m-teal); fill-opacity: .1; stroke: var(--m-teal); stroke-width: 2; stroke-opacity: .95; stroke-dasharray: 6 4; stroke-linejoin: round; }
+.map-wrap path.area-active { fill-opacity: .14; stroke-dasharray: none; }
+.map-wrap path.lasso-path { fill: none; stroke: #fff; stroke-opacity: .95; stroke-dasharray: 4 4; stroke-linecap: round; }
+.map-wrap path.track-casing { fill: none; stroke: #000; stroke-opacity: .45; stroke-linecap: round; stroke-linejoin: round; }
+/* 밝은 화면 + 일반 지도: 검은 테두리는 지도에서 가장 짙은 선이 되어 핀·범위를 누른다. 흰 테두리로 길과 떼어 놓기만 한다 */
+:root[data-theme='light'] .map-wrap[data-layer='street'] path.track-casing { stroke: #fff; stroke-opacity: .9; }
+.map-wrap path.track { fill: none; stroke: var(--m-teal); stroke-opacity: 1; stroke-linecap: round; stroke-linejoin: round; }
+.map-wrap path.point-draft-area { fill: var(--m-teal); fill-opacity: .14; stroke: var(--m-teal); stroke-dasharray: 6 4; }
+.map-wrap path.point-draft-vertex { fill: #0b0c0d; fill-opacity: 1; stroke: var(--m-teal); stroke-width: 2; }
+.map-wrap path.point-draft-cursor { fill: #fff; fill-opacity: .12; stroke: #fff; stroke-width: 1.5; stroke-dasharray: 3 3; }
+.map-wrap .leaflet-tooltip.point-draft-label {
+  padding: 0 4px; border-color: var(--m-teal); border-radius: var(--r-1); box-shadow: none;
+  background: #0b0c0d; color: #fff; font: 500 11px/14px var(--mono);
+}
+.map-wrap .leaflet-tooltip.point-draft-label::before { display: none; }
+
+/* 탐지 위치 핀: 노란 원 + 카메라. 고른 것은 크게 + 강조색 고리 */
+.map-wrap .map-icon { border: 0; background: none; }
+/* 아이콘 칸은 44px(누르는 자리), 핀은 가운데 22px */
+.pin {
+  display: grid; place-items: center; width: 22px; height: 22px; margin: 11px;
+  border-radius: 50%; background: var(--m-pin); color: #1d1a00;
+  box-shadow: 0 0 0 1.5px rgb(0 0 0 / .6), 0 1px 4px rgb(0 0 0 / .55);
+  transition: background-color var(--t-fast) var(--ease);
+}
+.pin svg { width: 12px; height: 12px; }
+.leaflet-marker-icon:hover .pin { background: #ffe14d; }
+.pin.is-selected { width: 28px; height: 28px; margin: 8px; box-shadow: 0 0 0 2px #0b0c0d, 0 0 0 4px var(--m-accent), 0 2px 8px rgb(0 0 0 / .6); }
+.pin.is-selected svg { width: 15px; height: 15px; }
+
+/* 기체: 진행 방향 화살표(흰색) + 둘레 원. 탐색 중이면 청록, 아니면 점선 */
+.drone-marker { width: 44px; height: 44px; transition: transform .4s var(--ease); }
+.drone-marker svg { display: block; overflow: visible; }
+.drone-halo { fill: rgb(0 0 0 / .28); stroke: rgb(255 255 255 / .6); stroke-width: 1.25; stroke-dasharray: 3 3; }
+.drone-marker.is-flying .drone-halo { fill: rgb(34 211 238 / .16); stroke: var(--m-teal); stroke-width: 1.5; stroke-dasharray: none; }
+.drone-arrow { fill: #fff; stroke: #0b0c0d; stroke-width: 1.5; stroke-linejoin: round; paint-order: stroke; filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / .6)); }
+
+/* ── 공통 판 (지도 위 도구 받침) ─────────────────────────────────── */
+.map-plate {
+  display: flex; align-items: center;
+  border: 1px solid var(--m-border); border-radius: var(--r-2);
+  background: var(--m-plate); box-shadow: var(--shadow-float);
+  pointer-events: auto;
+}
+
+/* ── 오른쪽 세로 도구 줄: 판 하나에 묶음(범위 | 북쪽 표시 | 위치 | 보기)을 1px 선으로 나눈다 ── */
+.map-tools {
+  position: absolute; top: 8px; right: 8px; z-index: 10;
+  display: flex; flex-direction: column; align-items: flex-end;
+  pointer-events: none;
+}
+.map-strip { flex-direction: column; padding: 2px; }
+.map-strip-group { display: flex; flex-direction: column; }
+.map-strip-sep { flex: none; width: 20px; height: 1px; margin: 4px 0; background: var(--m-sep); }
+.map-tool {
+  position: relative; display: grid; place-items: center; flex: none;
+  width: var(--m-tool); height: var(--m-tool); padding: 0;
+  border: 0; border-radius: var(--r-1); background: transparent; color: var(--m-ink-2);
+  cursor: pointer; touch-action: manipulation;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.map-tool:hover:not(:disabled) { background: var(--m-plate-hover); color: var(--m-ink); }
+.map-tool:active:not(:disabled) { background: var(--m-plate-press); }
+/* 켜짐 표시는 도구 막대(shell.css)와 같은 두 가지:
+   켜고 끄는 도구(따라가기) = 엷은 강조색 면 + 강조색 아이콘, '모드'(그리기 중) = 꽉 찬 강조색 면 */
+.map-tool[aria-pressed='true'] { background: var(--m-plate-on); color: var(--m-accent-ink); }
+.map-tool[aria-pressed='true']:hover:not(:disabled) { background: color-mix(in srgb, var(--m-accent) 30%, var(--m-plate)); color: var(--m-accent-ink); }
+.map-tool.is-mode[aria-pressed='true'] { background: var(--m-accent); color: #fff; }
+.map-tool.is-mode[aria-pressed='true']:hover:not(:disabled) { background: var(--accent-hover, #4489f7); color: #fff; }
+.map-tool:disabled { color: var(--m-off); cursor: not-allowed; }
+.map-tool:focus-visible { outline-offset: -2px; }
+
+/* 북쪽 표시 (지도는 돌리지 않는다: 늘 N 000°). 도구 줄 안 32×40 칸 */
+.map-north { display: grid; place-items: center; flex: none; width: var(--m-tool); height: 40px; pointer-events: auto; }
+.map-north svg { display: block; overflow: visible; }
+.map-north-face { fill: rgb(255 255 255 / .04); stroke: var(--m-border); stroke-width: 1; }
+.map-north-tick { stroke: var(--m-ink-3); stroke-width: 1; }
+.map-north-pointer { fill: var(--m-ink); }
+.map-north-n { fill: var(--m-ink); font: 560 10px/1 var(--font); text-anchor: middle; }
+.map-north-deg { fill: var(--m-ink-2); font: 500 8px/1 var(--mono); letter-spacing: -.2px; text-anchor: middle; }
+
+/* ── 그리기 도구 (왼쪽 위, 그리는 동안만) ───────────────────────── */
+.map-draw {
+  position: absolute; top: max(8px, var(--reserve-top-left)); left: 8px; z-index: 12;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+  max-width: calc(100% - 8px - var(--m-tools-w));
+  pointer-events: none;
+}
+.map-draw-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; }
+.map-draw-row > .map-plate { gap: 2px; height: 32px; padding: 2px; }
+
+.map-seg-btn, .map-draw-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
+  height: 26px; padding: 0 10px; border: 0; border-radius: var(--r-1);
+  background: transparent; color: var(--m-ink-2);
+  font: 500 12px/1 var(--font); white-space: nowrap; cursor: pointer; touch-action: manipulation;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.map-seg-btn > svg, .map-draw-btn > svg { flex: none; }
+.map-seg-btn:hover, .map-draw-btn:hover:not(:disabled) { background: var(--m-plate-hover); color: var(--m-ink); }
+.map-seg-btn:active, .map-draw-btn:active:not(:disabled) { background: var(--m-plate-press); }
+.map-seg-btn[aria-pressed='true'], .map-seg-btn[aria-pressed='true']:hover { background: #f2f3f5; color: #0b0b0c; }
+.map-draw-btn:disabled { color: var(--m-off); cursor: not-allowed; }
+.map-draw-btn.is-primary { background: var(--m-accent); color: #fff; }
+.map-draw-btn.is-primary:hover:not(:disabled) { background: var(--accent-hover, #4489f7); color: #fff; }
+.map-draw-btn.is-primary:active:not(:disabled) { background: var(--accent-pressed, #256bd9); }
+.map-draw-btn.is-primary:disabled { background: #1f2a3c; color: rgb(255 255 255 / .38); }
+.map-draw-btn.is-icon { width: 26px; padding: 0; }
+.map-seg-btn:focus-visible, .map-draw-btn:focus-visible { outline-offset: -2px; }
+
+.map-points-count { padding: 0 8px 0 6px; color: var(--m-ink-2); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.map-points-count b { color: var(--m-ink); font-weight: 560; }
+.map-points-area { color: var(--m-teal); font-weight: 500; }
+
+.map-draw-hint, .map-note {
+  max-width: 360px; margin: 0; padding: 5px 8px;
+  border-radius: var(--r-1); background: rgb(0 0 0 / .72); color: rgb(255 255 255 / .88);
+  font: 500 11px/1.45 var(--font); pointer-events: none;
+}
+.map-note {
+  position: absolute; top: max(8px, var(--reserve-top-left)); left: 8px; z-index: 12;
+  max-width: min(360px, calc(100% - 8px - var(--m-tools-w)));
+  padding: 6px 10px; border: 1px solid var(--m-border); background: var(--m-plate); color: var(--m-ink);
+  font-size: 12px; box-shadow: var(--shadow-float);
+  animation: fade-in var(--t-med) var(--ease);
+}
+
+/* ── 아래 정보 줄 (24px): 키 안내 · 축척 · 좌표 · 상태 ──────────── */
+.map-foot {
+  position: absolute; right: 0; bottom: 0; left: 0; z-index: 10;
+  display: flex; align-items: center; gap: 14px;
+  height: var(--m-foot);
+  /* 오른쪽은 FAB를 비우지 않는다: 지도가 큰 화면이면 FAB가 이 줄 위로 올라간다 (shell.css --fab-bottom) */
+  padding: 0 12px 0 max(12px, var(--reserve-bottom-left));
+  background: var(--m-foot-bg); color: var(--m-foot-ink);
+  font: 500 11px/1 var(--font); white-space: nowrap;
+}
+/* 배경 지도 출처: 정보 줄 오른쪽 끝, 짧게 (전체 문구는 툴팁) */
+.map-attrib {
+  flex: none; margin-left: 2px; color: var(--m-foot-ink); font: 400 10px/1 var(--font); letter-spacing: 0; text-decoration: none;
+  opacity: .8; transition: opacity var(--t-fast) var(--ease);
+}
+.map-attrib:hover { opacity: 1; text-decoration: underline; }
+.map-attrib:focus-visible { outline-offset: 2px; }
+
+/* 키 안내 */
+.map-keys { position: relative; display: flex; flex: none; margin-left: -8px; margin-right: -4px; }
+.map-keys-btn {
+  display: grid; place-items: center; width: 24px; height: 24px; padding: 0;
+  border: 0; border-radius: var(--r-1); background: transparent; color: var(--m-foot-ink);
+  cursor: pointer; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.map-keys-btn:hover, .map-keys[data-open] .map-keys-btn { background: rgb(255 255 255 / .12); color: #fff; }
+.map-keys-btn:focus-visible { outline-offset: -2px; }
+.map-keys-pop {
+  position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 20;
+  display: grid; gap: 2px; width: 288px; padding: 10px 12px 8px;
+  border: 1px solid #33363b; border-radius: var(--r-2); background: var(--m-plate); box-shadow: var(--shadow-pop);
+  color: var(--m-ink); white-space: normal;
+  visibility: hidden; opacity: 0;
+  transition: opacity var(--t-fast) var(--ease), visibility 0s linear var(--t-fast);
+}
+@media (hover: hover) and (pointer: fine) {
+  .map-keys:hover .map-keys-pop { visibility: visible; opacity: 1; transition-delay: 300ms, 300ms; }
+}
+.map-keys[data-open] .map-keys-pop, .map-keys:has(.map-keys-btn:focus-visible) .map-keys-pop { visibility: visible; opacity: 1; transition-delay: 0s; }
+.map-keys-title { font: 500 12px/16px var(--font); }
+.map-keys-sub { color: var(--m-ink-3); font: 400 11px/16px var(--font); }
+.map-keys-list { display: grid; margin: 6px 0 0; }
+.map-keys-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 28px; border-top: 1px solid var(--m-sep); }
+.map-keys-row dt { flex-wrap: wrap; gap: 3px; }
+.map-keys-row dd { margin: 0; color: var(--m-ink-2); font: 400 11px/1.4 var(--font); }
+.map-keys .kbd { min-width: 18px; height: 18px; padding: 0 4px; border-color: #3a3d42; background: var(--m-plate-hover); color: #d6d9de; font-size: 10px; }
+
+/* Leaflet 축척 (미터만): '100 m' 글 + 오른쪽에 길이 막대 */
+.map-scale { display: flex; flex: none; align-items: center; min-width: 0; }
+.map-scale .leaflet-control-scale.leaflet-control { display: flex; align-items: center; gap: 6px; float: none; clear: none; margin: 0; }
+.map-scale .leaflet-control-scale::before { content: attr(data-label); color: var(--m-foot-ink-strong); font: 500 11px/1 var(--font); }
+.map-scale .leaflet-control-scale-line {
+  height: 6px; margin-top: 3px; padding: 0;
+  border: 1px solid var(--m-foot-ink-strong); border-top: 0;
+  background: none; box-sizing: border-box;
+  font-size: 0; line-height: 0; text-shadow: none;
+}
+
+/* 좌표 */
+.map-coords { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; overflow: hidden; }
+.map-coords-k { flex: none; color: var(--m-foot-ink); }
+.map-coords-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--m-foot-ink-strong); font: 500 11px/1 var(--mono); letter-spacing: 0; font-variant-numeric: tabular-nums; }
+
+/* 상태 */
+.map-state { display: inline-flex; flex: none; align-items: center; gap: 6px; margin-left: auto; color: var(--m-foot-ink-strong); }
+.map-state-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--m-ink-3); }
+.map-state[data-state='ready'] .map-state-dot { background: var(--m-teal); }
+.map-state[data-state='active'] .map-state-dot { background: var(--m-live); }
+.map-state[data-state='drawing'] .map-state-dot { background: var(--m-accent); }
+.map-state[data-state='drawing'] { color: var(--m-accent-ink); }
+.map-state-area { color: var(--m-foot-ink); font-weight: 500; }
+
+/* 칸이 좁으면 덜 중요한 것부터 뺀다: 범위 넓이 → 좌표 이름 → 좌표 */
+@container map (max-width: 519px) {
+  .map-state-area { display: none; }
+}
+@container map (max-width: 479px) {
+  .map-coords-k { display: none; }
+}
+@container map (max-width: 439px) {
+  .map-coords { display: none; }
+}
+/* 태블릿: 왼쪽 아래 작은 창만큼 줄이 짧다 */
+.app[data-bp='tablet'] .stage[data-pip] .map-state-area,
+.app[data-bp='tablet'] .stage[data-pip] .map-coords-k { display: none; }
+
+/* 도구 줄은 361px (판 6 + 범위 128 + 선 9 + 북쪽 40 + 선 9 + 위치 64 + 선 9 + 보기 96). 위 8 · 아래 정보 줄 24 + 8.
+   칸이 낮으면 줄이 넘치지 않게 덜 중요한 칸부터 감춘다: 북쪽 표시(늘 000°) → 확대·축소(휠·두 손가락) → 위치(도구 막대에도 있다) */
+@container map (max-height: 400px) {
+  .map-north, .map-strip-sep.is-north { display: none; }
+}
+@container map (max-height: 351px) {
+  .map-strip .map-zoom { display: none; }
+}
+@container map (max-height: 287px) {
+  .map-strip-group.is-place, .map-strip-sep.is-place { display: none; }
+}
+
+/* ── 휴대폰·좁은 화면 (compact): 44px 도구를 가장자리에 한 줄로 (세로 도구 줄과 같은 모양) ──────
+   칸이 넉넉하면(좁은 화면 세로 52dvh) 오른쪽 아래 FAB 위에. 낮으면(휴대폰 4:3, 가로 휴대폰)
+   왼쪽 가장자리 아래에 붙인다 (오른쪽 위는 작은 창, 오른쪽 아래는 FAB, 왼쪽 위는 보기 탭).
+   한 줄이라 덮는 곳이 가장자리 60px 띠뿐이고, 범위 맞춤 여백(fitPadding)이 그 띠를 비운다.
+   터치 기기는 확대·축소를 그리지 않는다(TSX). 마우스로 좁은 창을 쓸 때만 6개라 두 줄 */
+.map-pad {
+  position: absolute; left: 8px; bottom: calc(var(--m-foot) + 8px); z-index: 10;
+  display: grid; grid-template-columns: 44px; gap: 1px;
+  overflow: hidden; border: 1px solid var(--m-border); border-radius: var(--r-2);
+  background: var(--m-sep); box-shadow: var(--shadow-float);
+}
+.map-pad:has(.map-zoom) { grid-template-columns: repeat(2, 44px); }
+@container map (min-height: 420px) {
+  .map-pad { left: auto; right: 8px; bottom: calc(max(var(--m-foot), var(--reserve-bottom-right)) + 8px); }
+}
+.map-pad .map-tool { width: 44px; height: 44px; border-radius: 0; background: var(--m-plate); }
+.map-pad .map-tool[aria-pressed='true'] { background: var(--m-plate-on); }
+.map-pad .map-tool.is-mode[aria-pressed='true'] { background: var(--m-accent); }
+.map-pad .map-tool > svg { width: 18px; height: 18px; }
+
+.map-wrap[data-compact] {
+  --m-tools-w: 0px;
+}
+.map-wrap[data-compact] .map-draw { max-width: calc(100% - 16px); }
+/* 좁은 화면 그리기: 도구는 한 줄(44px)로, 묶음은 감추고, 안내는 아래쪽 정보 줄 위로 내려 그리는 범위를 가리지 않는다 */
+.map-wrap[data-compact][data-drawing] .map-pad { display: none; }
+.map-wrap[data-compact] .map-draw-row { flex-wrap: nowrap; }
+.map-wrap[data-compact] .map-cancel { order: 1; }
+.map-wrap[data-compact] .map-points { order: 2; }
+/* 판 46px(44 + 테두리) 안의 단추는 모두 44px: 입력 방식(드래그/지점 선택)도 옆 단추와 위아래 끝이 맞고 판 전체가 누르는 자리다 */
+.map-wrap[data-compact] .map-draw-row > .map-plate { height: 46px; padding: 0; gap: 0; }
+.map-wrap[data-compact] .map-seg-btn { height: 44px; padding: 0 12px; border-radius: 0; font-size: 13px; }
+.map-wrap[data-compact] .map-seg-btn:first-child { border-radius: 5px 0 0 5px; }
+.map-wrap[data-compact] .map-seg-btn:last-child { border-radius: 0 5px 5px 0; }
+.map-wrap[data-compact] .map-draw-btn { height: 44px; padding: 0 12px; border-radius: var(--r-1); font-size: 13px; }
+.map-wrap[data-compact] .map-draw-btn.is-icon { width: 44px; padding: 0; }
+.map-wrap[data-compact] .map-draw-btn.is-primary { border-radius: 0 var(--r-1) var(--r-1) 0; }
+.map-wrap[data-compact] .map-draw-hint {
+  position: absolute; right: 8px; bottom: calc(var(--m-foot) + 8px); left: 8px; z-index: 12;
+  display: flex; flex-direction: column; gap: 2px; max-width: none; padding: 6px 10px;
+  border-radius: var(--r-2); font-size: 12px; line-height: 16px;
+}
+.map-wrap[data-compact] .map-draw-hint .map-points-count { padding: 0; color: #fff; font-size: 12px; }
+.map-wrap[data-compact] .map-draw-hint-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+@container map (max-width: 419px) {
+  .map-wrap[data-compact] .map-draw-btn-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .map-wrap[data-compact] .map-draw-btn:not(.is-primary):not(.is-icon) { width: 44px; padding: 0; }
+  .map-wrap[data-compact] .map-seg-btn > svg { display: none; }
+  .map-wrap[data-compact] .map-seg-btn { padding: 0 10px; }
+}
+/* 오른쪽 위 작은 창(pip)을 피한다 (그리는 동안에는 골격이 작은 창을 감춘다) */
+.stage[data-pip] .view[data-slot='main'] .map-wrap[data-compact]:not([data-drawing]) .map-note { max-width: calc(100% - var(--pip-w, 0px) - 32px); }

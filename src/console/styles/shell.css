@@ -1,0 +1,479 @@
+/* 골격 (골격 담당): 격자 배치, 상단 바, 도구 막대, 기체 열 틀, 아래 탭, 명령 줄, 보기 칸(main/secondary/pip),
+   보기 탭, 연결 알림, 짧은 알림, 시작 확인 창, 단축키 창, 휴대폰 메뉴.
+   배치는 .app[data-bp] 로 나눈다 (JS의 useBreakpoint와 같은 기준). */
+
+/* ── 공통 칸 ─────────────────────────────────────────────────────────── */
+.app { position: relative; display: grid; height: 100dvh; min-width: 0; background: var(--bg-page); }
+.app > .topbar { grid-area: top; }
+.app .devices { grid-area: devices; }
+.app .dock { grid-area: dock; }
+.app .cmdbar { grid-area: cmd; }
+.app > .tstrip { grid-area: strip; min-width: 0; }
+.app > .rail { grid-area: rail; }
+.app .view[data-slot='main'] { grid-area: main; }
+.app .view[data-slot='secondary'] { grid-area: sec; }
+.app .view[data-slot='hidden'] { display: none; }
+
+/* 보기 칸: 지도와 영상. 안쪽의 z-index(Leaflet 400–1000 등)는 칸 밖으로 새지 않는다.
+   칸 안 부품이 피해야 할 자리를 변수로 알려 준다 (값은 아래 배치별로 바뀐다):
+   --reserve-top-left      왼쪽 위 보기 탭 높이(위에서부터). 큰 화면에서 48px
+   --reserve-bottom-left   왼쪽 아래 작은 창이 차지하는 폭 (태블릿)
+   --reserve-bottom-left-h 그 높이
+   --reserve-top-right-h   오른쪽 위 작은 창 아래 끝까지의 높이 (휴대폰)
+   --reserve-bottom-right  오른쪽 아래 중지 FAB 자리 (휴대폰, 탐색 중) */
+.view {
+  --reserve-top-left: 0px;
+  --reserve-bottom-left: 0px;
+  --reserve-bottom-left-h: 0px;
+  --reserve-top-right-h: 0px;
+  --reserve-bottom-right: 0px;
+  position: relative; isolation: isolate; z-index: var(--z-view);
+  min-width: 0; min-height: 0; overflow: hidden;
+  background: var(--video-bg);
+}
+.view[data-slot='main'] { --reserve-top-left: 48px; }
+.view:fullscreen { width: 100%; height: 100%; }
+.view-map { background: var(--bg-card); }
+
+/* 작은 창(pip): 큰 화면 안에 떠 있다. 누르면 큰 화면과 바꾼다 */
+.view[data-slot='pip'] {
+  position: absolute; z-index: var(--z-pip);
+  width: var(--pip-w); height: var(--pip-h);
+  border: 1px solid var(--line-strong); border-radius: var(--r-2);
+  box-shadow: 0 2px 10px rgb(0 0 0 / .55);
+}
+.pip-hit {
+  position: absolute; inset: 0; z-index: 1100;
+  display: flex; align-items: flex-end; justify-content: flex-start; padding: 4px;
+  border: 0; border-radius: inherit; background: transparent; cursor: pointer;
+}
+/* 바꾸기 표시: 왼쪽 아래 20px 칩 하나 (글자 판은 작은 창의 기체·핀을 가린다. 뜻은 aria-label·툴팁) */
+.pip-label {
+  display: inline-grid; place-items: center; width: 20px; height: 20px;
+  border-radius: var(--r-1); background: rgb(0 0 0 / .72); color: #fff;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.pip-hit:hover .pip-label { background: var(--accent); }
+.pip-hit:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* 보기 탭: 큰 화면 왼쪽 위 '영상 1 | 지도 2'. 영상·지도 위에 늘 어둡게 */
+.view-tabs {
+  display: flex; align-items: center; gap: 2px; height: var(--h-bar); padding: 2px;
+  border: 1px solid var(--hud-line); border-radius: var(--r-2);
+  background: rgb(10 11 12 / .78); box-shadow: var(--shadow-float);
+  z-index: var(--z-overlay);
+}
+.view-tab {
+  position: relative; display: inline-flex; align-items: center; gap: 4px;
+  height: 26px; padding: 0 16px 0 14px; border: 0; border-radius: var(--r-1);
+  background: transparent; color: var(--hud-ink-2);
+  font: 700 14px/1 var(--font); cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.view-tab:hover { color: #fff; background: rgb(255 255 255 / .08); }
+.view-tab[aria-pressed='true'] { background: #f2f3f5; color: #0b0b0c; }
+.view-tab-key { position: absolute; top: 3px; right: 3px; font: 500 10px/1 var(--mono); opacity: .7; }
+.view-tab:focus-visible { outline-offset: -2px; }
+
+/* 연결 알림: 큰 화면 위 가운데 */
+.link-banner {
+  display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; padding: 6px 12px;
+  border: 1px solid; border-radius: var(--r-2);
+  font-size: var(--fs-ui); font-weight: 500; line-height: 1.45; color: #f2f3f5;
+  z-index: var(--z-overlay);
+}
+.link-banner > svg { flex: none; }
+.link-banner.is-stale { border-color: rgb(245 165 36 / .55); background: #2a1f08; }
+.link-banner.is-down { border-color: rgb(239 59 59 / .65); background: #2c0d0d; }
+.link-banner-text { min-width: 0; }
+.link-banner-time { color: rgb(255 255 255 / .7); }
+.link-banner .s-warning { color: #f5a524; }
+.link-banner .s-critical { color: #ff6b6b; }
+
+/* 짧은 알림 */
+.toast {
+  display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px;
+  border: 1px solid #33363b; border-radius: var(--r-2); background: rgb(12 13 14 / .94);
+  color: #f2f3f5; font-size: var(--fs-ui); font-weight: 500; white-space: nowrap;
+  box-shadow: var(--shadow-pop); pointer-events: none; z-index: var(--z-toast);
+  animation: fade-in var(--t-med) var(--ease);
+}
+
+/* ── 상단 바 ─────────────────────────────────────────────────────────── */
+.topbar {
+  position: relative; z-index: var(--z-header);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px;
+  height: var(--h-header); padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--bg-col);
+}
+.tb-tools { display: flex; align-items: center; gap: 4px; justify-self: start; min-width: 0; }
+.tb-right { display: flex; align-items: center; gap: 4px; justify-self: end; min-width: 0; }
+.tb-tool {
+  display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0;
+  border: 0; border-radius: var(--r-2); background: transparent; color: var(--text-2);
+  cursor: pointer; text-decoration: none;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.tb-tool:hover { background: var(--bg-raised); color: var(--text); }
+.tb-tool:active { background: var(--bg-pressed); }
+.tb-tool[aria-expanded='true'] { background: var(--bg-pressed); color: var(--text); }
+.tb-tool.is-active, .tb-tool.is-active:hover { background: var(--accent); color: #fff; }
+.tb-divider { flex: none; width: 1px; height: 16px; margin: 0 6px; background: var(--line-strong); }
+
+.tb-mission { display: inline-flex; align-items: center; gap: 8px; min-width: 0; justify-self: center; font-size: var(--fs-body); font-weight: 500; white-space: nowrap; }
+.tb-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.tb-mission[data-tone='idle'] .tb-dot, .tb-mission[data-tone='ready'] .tb-dot { background: var(--warning); }
+.tb-mission[data-tone='running'] .tb-dot { background: var(--live); animation: pulse 1.6s ease-in-out infinite; }
+.tb-mission[data-tone='stopping'] .tb-dot { background: var(--warning); animation: blink .8s steps(2, jump-none) infinite; }
+.tb-mission[data-tone='ended'] .tb-dot { background: var(--muted); }
+.tb-mission[data-tone='down'] .tb-dot { background: var(--danger); }
+.tb-title { color: var(--text-2); font-weight: 500; }
+/* 768–1023: 오른쪽에 서버·기체 연결 표시가 더해져 좌우 대칭 칸에 들어가지 않는다.
+   가운데 칸이 남는 폭을 쓰고, 화면 이름과 시계는 뺀다 (시각은 휴대폰 배치와 같이 없음, 연결 상태가 먼저) */
+.app[data-bp='compact'] > .topbar { grid-template-columns: auto minmax(0, 1fr) auto; }
+.app[data-bp='compact'] > .topbar :is(.tb-title, .tb-title + .tb-sep, .tb-clock) { display: none; }
+.tb-sep { color: var(--muted); font-weight: 400; }
+.tb-state { color: var(--text); }
+.tb-mission[data-tone='down'] .tb-state { color: var(--danger); }
+.tb-elapsed { color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; }
+.tb-mission[data-tone='running'] .tb-elapsed { color: var(--live); }
+.tb-clock { padding: 0 6px 0 8px; color: var(--text-2); font-size: var(--fs-ui); }
+.tb-link {
+  display: inline-flex; align-items: center; gap: 2px; height: 32px; padding: 0 6px 0 8px;
+  border-radius: var(--r-2); color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; text-decoration: none;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.tb-link:hover { background: var(--bg-raised); color: var(--text); }
+
+/* 메뉴·팝오버 (상단 바) */
+.tb-pop-anchor { position: relative; display: flex; }
+.menu {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: var(--z-popover);
+  display: grid; gap: 2px; min-width: 208px; padding: 4px;
+  border: 1px solid var(--line-strong); border-radius: var(--r-3); background: var(--bg-card); box-shadow: var(--shadow-pop);
+}
+.menu-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 8px;
+  border: 0; border-radius: var(--r-1); background: transparent; color: var(--text);
+  font-size: var(--fs-ui); font-weight: 500; text-align: left; cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.menu-item:hover, .menu-item:focus-visible { background: var(--bg-raised); }
+.menu-item:focus-visible { outline-offset: -2px; }
+.menu-item[aria-checked='true'] { color: var(--accent-ink); }
+.menu-item[aria-checked='true'] .layout-glyph { color: var(--accent-ink); }
+.menu-check { margin-left: auto; color: var(--accent-ink); }
+.menu-note { max-width: 208px; margin-top: 2px; padding: 8px 8px 4px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-label); line-height: 1.5; }
+.layout-glyph { flex: none; color: var(--text-2); }
+
+/* 휴대폰 상태 줄: 스크롤해도 위에 붙어 있어 탐색 상태와 서버 연결이 늘 보인다 */
+.topbar.is-phone {
+  grid-template-columns: minmax(0, 1fr) auto;
+  height: calc(var(--h-status) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 4px 0 16px;
+}
+.app:is([data-bp='mobile'], [data-bp='compact']) > .topbar { position: sticky; top: 0; z-index: var(--z-header); }
+.topbar.is-phone .tb-mission { justify-self: start; }
+.topbar.is-phone .tb-right { gap: 8px; }
+.topbar.is-phone .tb-tool { width: 44px; height: 44px; }
+.tb-link-chip {
+  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px;
+  border-radius: 12px; background: var(--bg-card); color: var(--text-2); font: 500 12px/1 var(--font);
+}
+.tb-link-chip > svg { color: var(--live); }
+.tb-link-k { color: var(--muted); font-size: var(--fs-label); font-weight: 500; }
+/* 좁은 상태 줄(가로 휴대폰 320px 열, 360px 휴대폰)에서는 서버 아이콘만 남겨 진행 시간이 잘리지 않게 */
+.app[data-bp='landscape'] .tb-link-k { display: none; }
+@media (max-width: 374px) { .tb-link-k { display: none; } }
+.tb-link-chip .num { font-family: var(--mono); }
+.tb-link-chip[data-link='connecting'] > svg { color: var(--muted); }
+.tb-link-chip:is([data-link='stale'], [data-slow]) { color: var(--warning); }
+.tb-link-chip:is([data-link='stale'], [data-slow]) > svg { color: var(--warning); }
+.tb-link-chip[data-link='down'] { color: var(--danger); }
+.tb-link-chip[data-link='down'] > svg { color: var(--danger); }
+
+/* 휴대폰 메뉴 시트 */
+.menu-sheet { display: grid; gap: 20px; }
+.sheet-section { display: grid; gap: 8px; }
+.sheet-title { color: var(--muted); font-size: var(--fs-label); font-weight: 500; letter-spacing: var(--ls-label); }
+.sheet-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sheet-option {
+  display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px;
+  border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--bg-card); color: var(--text);
+  font-size: var(--fs-body); font-weight: 500; cursor: pointer;
+}
+.sheet-option[aria-checked='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+.sheet-option[aria-checked='true'] .layout-glyph { color: var(--accent-ink); }
+.sheet-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 12px;
+  border: 0; border-radius: var(--r-2); background: var(--bg-card); color: var(--text);
+  font-size: var(--fs-body); text-align: left; text-decoration: none; cursor: pointer;
+}
+.sheet-row + .sheet-row { margin-top: 4px; }
+.menu-sheet .sim-panel { position: static; width: auto; border: 1px solid var(--line); box-shadow: none; }
+
+/* ── 도구 막대 (rail) ───────────────────────────────────────────────── */
+.rail {
+  z-index: var(--z-rail); display: flex; flex-direction: column; align-items: center;
+  padding: 8px 0 9px; border-inline: 1px solid var(--line); background: var(--bg-col);
+}
+.rail-group { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.rail-end { margin-top: auto; }
+.rail-sep { flex: none; width: 20px; height: 1px; margin: 8px 0; background: var(--line-strong); }
+.rail-btn {
+  position: relative; display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  border: 0; border-radius: var(--r-2); background: transparent; color: var(--text-2); cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.rail-btn:hover:not(:disabled) { background: var(--bg-raised); color: var(--text); }
+.rail-btn:active:not(:disabled) { background: var(--bg-pressed); }
+/* 켜짐 표시는 화면 전체에서 두 가지뿐이다 (지도 도구 줄도 같다):
+   켜고 끄는 도구(기준선·HUD·따라가기) = 엷은 강조색 면 + 강조색 아이콘,
+   켜면 화면이 다른 상태로 바뀌는 '모드'(범위 그리기 중) = 꽉 찬 강조색 면 + 흰 아이콘 */
+.rail-btn[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-ink); }
+.rail-btn[aria-pressed='true']:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 24%, transparent); color: var(--accent-ink); }
+.rail-btn.is-mode[aria-pressed='true'] { background: var(--accent); color: #fff; }
+.rail-btn.is-mode[aria-pressed='true']:hover:not(:disabled) { background: var(--accent-hover); color: #fff; }
+.rail-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+/* ── 기체 열 · 아래 탭 · 명령 줄 ─────────────────────────────────────── */
+.devices { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--bg-col); }
+.col-head {
+  position: sticky; top: 0; z-index: 2; flex: none;
+  display: flex; align-items: center; gap: 8px; height: var(--h-strip); padding: 0 16px;
+  border-bottom: 1px solid var(--line); background: var(--bg-col);
+}
+.col-title { color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; }
+.col-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--bg-raised); color: var(--text-2); font-size: var(--fs-label); font-weight: 500; }
+.devices-body { display: flex; flex-direction: column; gap: 12px; padding: 12px; }
+
+.dock { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-col); }
+.dock-tabs {
+  flex: none; display: flex; align-items: stretch; gap: 20px; height: var(--h-tabs); padding: 0 16px;
+  border-bottom: 1px solid var(--line); background: var(--bg-col);
+  overflow-x: auto; scrollbar-width: none;
+}
+.dock-tabs::-webkit-scrollbar { display: none; }
+.dock-tab {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; flex: none; height: 100%; padding: 0 2px;
+  border: 0; background: none; color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; white-space: nowrap; cursor: pointer;
+  transition: color var(--t-fast) var(--ease);
+}
+.dock-tab:hover { color: var(--text); }
+.dock-tab[aria-selected='true'] { color: var(--text); }
+.dock-tab[aria-selected='true']::after { content: ''; position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; border-radius: 1px; background: var(--accent); }
+.dock-tab:focus-visible { outline-offset: -2px; }
+.dock-count { color: var(--muted); font-weight: 500; }
+.dock-tab[aria-selected='true'] .dock-count { color: var(--text-2); }
+.dock-badge { display: inline-grid; place-items: center; height: 16px; padding: 0 5px; border-radius: 8px; background: var(--accent); color: #fff; font-size: var(--fs-label); font-weight: 560; line-height: 1; }
+/* 탭 내용 칸. 내용 부품은 바깥 여백 없이 이 칸을 채운다 (칸이 12px 16px 여백을 준다) */
+.dock-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 12px 16px 16px; overflow-y: auto; overscroll-behavior: contain; }
+.dock-panel[data-tab='target'] { overflow: hidden; padding-bottom: 12px; }
+
+.cmdbar { display: grid; align-items: center; gap: 8px; min-width: 0; background: var(--bg-col); }
+.cmdbar.is-column { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr); height: var(--h-cmdbar); padding: 0 12px; border-top: 1px solid var(--line); }
+.cmdbar .btn { min-width: 0; }
+.cmd-aux { gap: 6px; padding: 0 8px; }
+.cmd-primary { overflow: hidden; text-overflow: ellipsis; }
+/* 못 누르는 주 버튼(시작·중지)은 어디서나 같은 모양: 흐린 파랑·빨강이 아니라 꽉 찬 회색 면 + 흐린 글자
+   (명령 줄, 휴대폰 명령 줄, 가로 휴대폰 운영 패널. 영상 위 명령 묶음은 hud.css에서 같은 모양) */
+.cmd-primary:is(:disabled, [aria-disabled='true']):not(.is-waiting) { opacity: 1; border-color: var(--line-strong); background: var(--bg-raised); color: var(--muted); }
+.cmdbar.is-mobile { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px 16px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.cmdbar.is-mobile .cmd-primary { height: var(--h-btn-lg); font-size: var(--fs-body); }
+.cmd-reason { order: -1; color: var(--muted); font-size: var(--fs-label); line-height: 16px; text-align: center; }
+
+/* 휴대폰 중지 FAB. 지도가 큰 화면이면 지도 아래 정보 줄(24px) 위로 올린다 (줄 끝이 빨간 원에 걸리지 않게) */
+.stage { --fab-bottom: 16px; }
+.app[data-main='map'] .stage { --fab-bottom: 36px; }
+.stop-fab {
+  position: absolute; right: 16px; bottom: var(--fab-bottom); z-index: var(--z-fab);
+  display: grid; place-items: center; align-content: center; gap: 2px;
+  width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--danger); color: #fff; box-shadow: 0 2px 10px rgb(0 0 0 / .55);
+  font: 560 11px/1 var(--font); cursor: pointer; touch-action: manipulation;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.stop-fab:active:not([aria-disabled='true']) { background: var(--danger-pressed); }
+.stop-fab[aria-disabled='true'] { opacity: .55; cursor: not-allowed; }
+.stop-fab.is-waiting[aria-disabled='true'] { opacity: 1; background: #3a1414; box-shadow: inset 0 0 0 2px var(--danger), 0 2px 10px rgb(0 0 0 / .55); cursor: progress; }
+.stop-fab:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* ── 데스크톱 ≥1280: 기체 | 둘째 열(보조 화면 + 아래 탭) | 도구 막대 | 큰 화면 ── */
+.app[data-bp='desktop'] {
+  grid-template-columns: var(--w-devices) clamp(360px, 30%, 520px) var(--w-rail) minmax(0, 1fr);
+  grid-template-rows: var(--h-header) var(--h-strip) max(200px, calc((100dvh - var(--h-header)) * .56 - var(--h-strip))) minmax(0, 1fr) var(--h-cmdbar);
+  grid-template-areas:
+    'top     top  top  top'
+    'devices sec  rail strip'
+    'devices sec  rail main'
+    'devices dock rail main'
+    'cmd     dock rail main';
+}
+.app[data-bp='desktop'][data-single='true'] {
+  grid-template-areas:
+    'top     top  top  top'
+    'devices dock rail strip'
+    'devices dock rail main'
+    'devices dock rail main'
+    'cmd     dock rail main';
+}
+.app[data-bp='desktop'] .col1, .app[data-bp='desktop'] .stage { display: contents; }
+.app[data-bp='desktop'] .devices, .app[data-bp='desktop'] .cmdbar { border-right: 1px solid var(--line); }
+.app[data-bp='desktop'] .dock { border-top: 1px solid var(--line); }
+.app[data-bp='desktop'][data-single='true'] .dock { border-top: 0; }
+.app[data-bp='desktop'] .view-tabs { grid-area: main; align-self: start; justify-self: start; margin: 8px; }
+
+/* 데스크톱·태블릿: 연결 알림과 짧은 알림은 큰 화면 위 가운데 */
+/* 보기 탭(왼쪽)과 연결 도구(오른쪽) 사이 가운데. 양쪽에서 같은 폭(왼쪽 보기 탭 자리 + 8px)을 비워 둘 다 덮지 않는다 */
+.app[data-bp='desktop'] > .link-banner, .app[data-bp='tablet'] > .link-banner {
+  grid-area: main; align-self: start; justify-self: center;
+  min-width: 0; max-width: min(560px, calc(100% - 2 * var(--banner-side, 120px))); height: 32px; margin-top: 8px; white-space: nowrap;
+}
+/* 보기 탭과 같은 줄(위 8–40px)에 한 줄로. 넘치면 말줄임 (전체 문장은 title과 낭독기로) */
+.app[data-bp='desktop'] > .link-banner .link-banner-text, .app[data-bp='tablet'] > .link-banner .link-banner-text { overflow: hidden; text-overflow: ellipsis; }
+.app[data-bp='desktop'] > .toast, .app[data-bp='tablet'] > .toast { grid-area: main; align-self: start; justify-self: center; margin-top: 48px; }
+
+/* ── 태블릿 1024–1279: 기체 열(스크롤, 아래 탭 포함) | 도구 막대 | 큰 화면 + 작은 창 ── */
+.app[data-bp='tablet'] {
+  grid-template-columns: 272px var(--w-rail) minmax(0, 1fr);
+  grid-template-rows: var(--h-header) var(--h-strip) minmax(0, 1fr);
+  grid-template-areas:
+    'top top  top'
+    'col rail strip'
+    'col rail main';
+}
+.app[data-bp='tablet'] .col1 {
+  grid-area: col; display: flex; flex-direction: column; min-height: 0;
+  overflow-y: auto; overscroll-behavior: contain; border-right: 1px solid var(--line); background: var(--bg-col);
+}
+.app[data-bp='tablet'] .devices { flex: none; overflow: visible; }
+.app[data-bp='tablet'] .dock { flex: none; height: calc(100dvh - var(--h-header) - var(--h-cmdbar)); min-height: 360px; border-top: 1px solid var(--line); }
+.app[data-bp='tablet'] .dock-tabs { position: sticky; top: 0; z-index: 2; gap: 16px; padding: 0 12px; }
+.app[data-bp='tablet'] .dock-panel { padding-inline: 12px; }
+.app[data-bp='tablet'] .cmdbar { position: sticky; bottom: 0; z-index: 3; flex: none; }
+
+/* 태블릿 이하: 큰 화면 칸(.stage) 안에 큰 화면 + 작은 창 + 보기 탭 */
+.app:not([data-bp='desktop']) .stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--video-bg); }
+.app:not([data-bp='desktop']) .view[data-slot='main'] { position: absolute; inset: 0; }
+.app:not([data-bp='desktop']) .view-tabs { position: absolute; top: 8px; left: 8px; }
+.app[data-bp='tablet'] .stage { grid-area: main; --pip-w: 280px; --pip-h: 210px; --pip-x: 12px; }
+.app[data-bp='tablet'] .view[data-slot='pip'] { left: var(--pip-x); bottom: var(--pip-x); }
+.app[data-bp='tablet'] .stage[data-pip] .view[data-slot='main'] {
+  --reserve-bottom-left: calc(var(--pip-w) + var(--pip-x) * 2);
+  --reserve-bottom-left-h: calc(var(--pip-h) + var(--pip-x) * 2);
+}
+
+/* ── 휴대폰·좁은 화면 (세로): 상태 줄 → 큰 화면 → 고정 탭 → 내용 → 고정 명령 줄. 문서가 스크롤된다 ── */
+.app[data-bp='mobile'], .app[data-bp='compact'] {
+  /* 위에 붙어 있는 상태 줄의 높이. 고정 탭·필터 줄·스크롤 위치가 그 아래에 놓인다 */
+  --sticky-top: var(--h-header);
+  --cmdbar-h: 61px;
+  display: flex; flex-direction: column; height: auto; min-height: 100dvh;
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+.app[data-bp='mobile'] { --sticky-top: calc(var(--h-status) + env(safe-area-inset-top)); }
+.app:is([data-bp='mobile'], [data-bp='compact']):has(.cmd-reason) { --cmdbar-h: 81px; }
+.app[data-bp='mobile'] .col1, .app[data-bp='compact'] .col1,
+.app[data-bp='mobile'] .dock, .app[data-bp='compact'] .dock,
+.app[data-bp='landscape'] .dock { display: contents; }
+.app[data-bp='mobile'] > .topbar, .app[data-bp='compact'] > .topbar { order: 0; }
+.app[data-bp='mobile'] > .link-banner, .app[data-bp='compact'] > .link-banner { order: 1; }
+.app[data-bp='mobile'] .stage, .app[data-bp='compact'] .stage { order: 2; flex: none; width: 100%; }
+.app[data-bp='mobile'] .dock-tabs, .app[data-bp='compact'] .dock-tabs { order: 3; }
+.app[data-bp='mobile'] .devices, .app[data-bp='compact'] .devices { order: 4; }
+.app[data-bp='mobile'] .dock-panel, .app[data-bp='compact'] .dock-panel { order: 5; }
+.app[data-bp='mobile'] .cmdbar, .app[data-bp='compact'] .cmdbar { order: 6; }
+
+/* 휴대폰 큰 화면은 카메라와 같은 4:3 (위아래·양옆에 빈 띠가 남지 않게) */
+.app[data-bp='mobile'] .stage { aspect-ratio: 4 / 3; max-height: 58dvh; --pip-w: 112px; --pip-h: 84px; --pip-top: 40px; }
+.app[data-bp='compact'] .stage { height: 52dvh; min-height: 360px; --pip-w: 200px; --pip-h: 150px; --pip-top: 44px; }
+.app:is([data-bp='mobile'], [data-bp='compact']) .stage { scroll-margin-top: var(--sticky-top); }
+/* 범위를 그리는 동안: 지도를 크게(화면의 72%), 작은 창과 보기 탭을 감춰 지도 전체를 그리는 데 쓴다 */
+.app:is([data-bp='mobile'], [data-bp='compact'])[data-drawing] .stage { aspect-ratio: auto; height: min(72dvh, 600px); max-height: none; min-height: 0; }
+.app:is([data-bp='mobile'], [data-bp='compact'], [data-bp='landscape'])[data-drawing] :is(.view[data-slot='pip'], .view-tabs) { display: none; }
+.app:is([data-bp='mobile'], [data-bp='compact'], [data-bp='landscape'])[data-drawing] .stage .view[data-slot='main'] { --reserve-top-left: 0px; --reserve-top-right-h: 0px; }
+.app[data-bp='landscape'] .stage { --pip-w: 128px; --pip-h: 96px; --pip-top: 40px; }
+.app[data-bp='mobile'] .view[data-slot='pip'], .app[data-bp='compact'] .view[data-slot='pip'], .app[data-bp='landscape'] .view[data-slot='pip'] { top: var(--pip-top); right: 8px; }
+.app[data-bp='mobile'] .stage[data-pip] .view[data-slot='main'], .app[data-bp='compact'] .stage[data-pip] .view[data-slot='main'], .app[data-bp='landscape'] .stage[data-pip] .view[data-slot='main'] {
+  --reserve-top-right-h: calc(var(--pip-top) + var(--pip-h) + 8px);
+}
+/* FAB가 덮는 오른쪽 아래 정사각형: 아래 여백 + 56 + 16 (영상 88px, 지도 108px) */
+.app[data-bp='mobile'] .stage[data-fab] .view[data-slot='main'], .app[data-bp='compact'] .stage[data-fab] .view[data-slot='main'], .app[data-bp='landscape'] .stage[data-fab] .view[data-slot='main'] {
+  --reserve-bottom-right: calc(var(--fab-bottom) + 72px);
+}
+
+.app[data-bp='mobile'] .devices, .app[data-bp='compact'] .devices { overflow: visible; }
+.app[data-bp='mobile'] .dock-tabs, .app[data-bp='compact'] .dock-tabs, .app[data-bp='landscape'] .dock-tabs {
+  position: sticky; top: var(--sticky-top, 0px); z-index: var(--z-sticky); justify-content: space-between; gap: 0; height: 48px; padding: 0 8px;
+}
+.app[data-bp='mobile'] .dock-tab, .app[data-bp='compact'] .dock-tab, .app[data-bp='landscape'] .dock-tab { flex: 1 1 0; justify-content: center; padding: 0; font-size: var(--fs-body); }
+.app[data-bp='mobile'] .dock-tab[aria-selected='true']::after, .app[data-bp='compact'] .dock-tab[aria-selected='true']::after, .app[data-bp='landscape'] .dock-tab[aria-selected='true']::after { right: 20%; left: 20%; }
+.app[data-bp='mobile'] .dock-panel, .app[data-bp='compact'] .dock-panel { flex: 1 0 auto; min-height: 320px; padding: 16px; overflow: visible; background: var(--bg-col); }
+.app[data-bp='mobile'] .devices-body, .app[data-bp='compact'] .devices-body { padding: 16px; gap: 16px; }
+.app[data-bp='mobile'] .cmdbar, .app[data-bp='compact'] .cmdbar {
+  position: sticky; bottom: 0; z-index: var(--z-sticky);
+  background: var(--bg-col);
+}
+/* 대상 설명을 쓰는 동안: 화면 키보드 위에 명령 줄이 떠서 입력 칸을 누르지 않게 감춘다 */
+.app:is([data-bp='mobile'], [data-bp='compact']):has(#target-description:focus) .cmdbar { display: none; }
+.app:is([data-bp='mobile'], [data-bp='compact']):has(#target-description:focus) { --cmdbar-h: 0px; }
+/* 휴대폰 보기 탭: 판 44px(위 8 + 44 = 비워 둔 52px), 탭 40px + 누르는 자리는 판 높이 전체 */
+.app[data-bp='mobile'] .view-tabs, .app[data-bp='compact'] .view-tabs, .app[data-bp='landscape'] .view-tabs { height: 44px; }
+.app[data-bp='mobile'] .view-tab, .app[data-bp='compact'] .view-tab, .app[data-bp='landscape'] .view-tab { height: 38px; padding: 0 18px 0 16px; font-size: var(--fs-body); }
+.app:is([data-bp='mobile'], [data-bp='compact'], [data-bp='landscape']) .view-tab::before { content: ''; position: absolute; inset: -3px 0; }
+.app[data-bp='mobile'] .view[data-slot='main'], .app[data-bp='compact'] .view[data-slot='main'], .app[data-bp='landscape'] .view[data-slot='main'] { --reserve-top-left: 52px; }
+.app[data-bp='mobile'] > .link-banner, .app[data-bp='compact'] > .link-banner { width: 100%; border-width: 0 0 1px; border-radius: 0; }
+.app[data-bp='mobile'] > .toast, .app[data-bp='compact'] > .toast {
+  position: fixed; left: 50%; bottom: calc(var(--cmdbar-h) + 8px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+}
+
+/* ── 가로 휴대폰: 큰 화면(왼쪽 전체) | 320px 패널(상태 줄 + 탭 + 내용). 명령 줄 없이 FAB만 ── */
+.app[data-bp='landscape'] {
+  grid-template-columns: minmax(0, 1fr) 320px;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-areas:
+    'stage top'
+    'stage banner'
+    'stage col';
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+.app[data-bp='landscape'] .stage { grid-area: stage; }
+.app[data-bp='landscape'] > .topbar { border-left: 1px solid var(--line); }
+.app[data-bp='landscape'] > .link-banner { grid-area: banner; border-width: 0 0 1px 1px; border-radius: 0; }
+.app[data-bp='landscape'] .col1 {
+  grid-area: col; display: flex; flex-direction: column; min-height: 0;
+  overflow-y: auto; overscroll-behavior: contain; border-left: 1px solid var(--line); background: var(--bg-col);
+}
+.app[data-bp='landscape'] .dock-tabs { order: 0; flex: none; }
+.app[data-bp='landscape'] .devices { order: 1; flex: none; overflow: visible; }
+.app[data-bp='landscape'] .dock-panel { order: 2; flex: 1 0 auto; min-height: 240px; overflow: visible; }
+.app[data-bp='landscape'] .devices-body { padding: 12px; }
+.app[data-bp='landscape'] > .toast { position: fixed; left: calc((100vw - 320px) / 2); bottom: 16px; transform: translateX(-50%); }
+
+/* ── 시작 확인 창 ─────────────────────────────────────────────────── */
+.confirm-intro { margin-bottom: 16px; color: var(--text-2); font-size: var(--fs-body); }
+.modal-body > .confirm-intro { margin-top: 0; }
+.confirm-details { gap: 12px 16px; padding-block: 14px; border-block: 1px solid var(--line); }
+.confirm-note { color: var(--muted); font-size: var(--fs-ui); line-height: 1.6; }
+
+/* ── 단축키 창 ─────────────────────────────────────────────────────── */
+.shortcuts { display: grid; gap: 20px; }
+.shortcuts-title { margin-bottom: 6px; color: var(--muted); font-size: var(--fs-label); font-weight: 500; letter-spacing: var(--ls-label); }
+.shortcuts-list { display: grid; }
+.shortcuts-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 36px; border-bottom: 1px solid var(--line); }
+.shortcuts-row:last-child { border-bottom: 0; }
+.shortcuts-row dt { font-size: var(--fs-body); }
+.shortcuts-row dd { flex: none; }
+.shortcuts-note { color: var(--muted); font-size: var(--fs-ui); }
+.shortcuts-foot { color: var(--muted); font-size: var(--fs-ui); line-height: 1.6; }
+
+/* ── 넓은 화면 + 터치 기기(태블릿·터치 노트북): 손가락으로 누르는 곳은 44px ── */
+@media (pointer: coarse) {
+  .app:is([data-bp='desktop'], [data-bp='tablet'], [data-bp='compact']) { --h-header: 52px; }
+  .app:is([data-bp='desktop'], [data-bp='tablet']) { --h-tabs: 44px; --h-cmdbar: 60px; }
+  .app:is([data-bp='desktop'], [data-bp='tablet'], [data-bp='compact']) .topbar:not(.is-phone) .tb-tool { width: 44px; height: 44px; }
+  .app:is([data-bp='desktop'], [data-bp='tablet'], [data-bp='compact']) .tb-link { height: 44px; }
+  .app:is([data-bp='desktop'], [data-bp='tablet']) .cmdbar .btn { height: var(--h-btn-lg); }
+  .app:is([data-bp='desktop'], [data-bp='tablet']) .rail-btn { width: 40px; height: 40px; }
+  .app:is([data-bp='desktop'], [data-bp='tablet']) .view-tabs { height: 44px; }
+  .app:is([data-bp='desktop'], [data-bp='tablet']) .view-tab { height: 38px; }
+  .app:is([data-bp='desktop'], [data-bp='tablet']) .view[data-slot='main'] { --reserve-top-left: 60px; }
+}

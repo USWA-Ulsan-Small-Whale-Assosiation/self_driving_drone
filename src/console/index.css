@@ -1,0 +1,9 @@
+/* AI 탐색 관제 — 관제 화면 스타일. 순서가 곧 우선순위다 (뒤 파일이 앞 파일을 덮는다).
+   tokens·base·shell은 골격 담당, hud는 영상 담당, map은 지도 담당, panels는 패널 담당. */
+@import './styles/tokens.css';
+@import './styles/base.css';
+@import './styles/shell.css';
+@import './styles/hud.css';
+@import './styles/map.css';
+@import './styles/panels.css';
+@import './styles/workspace.css';

@@ -1,0 +1,399 @@
+/* 영상 담당: 영상 칸(VideoPanel), HUD(FlightHud), 기준선, 원격 측정 줄(TelemetryStrip), 명령 묶음(ActionStack), 중지 버튼(StopButton).
+   영상 위와 원격 측정 줄은 테마와 관계없이 어둡다. 그래서 테마에 따라 바뀌는 토큰(--live, --warning …) 대신
+   아래 --hud-* 고정값을 쓴다. 칸(.view) 안의 z-index는 모두 1100(.pip-hit) 아래다.
+   격자 4px · 글자 11/12/13, 큰 숫자 30 · 선 1px. */
+
+.video, .tstrip {
+  --hud-live: #34d399;
+  --hud-warn: #f5a524;
+  --hud-crit: #ff6b6b;
+  --hud-blue: #2f7cf6;
+  --hud-panel: rgb(17 18 19 / .88);
+  --hud-muted: #7c828b;
+}
+
+/* ── 영상 칸: .view-video를 꽉 채운다 ─────────────────────────────── */
+.video {
+  position: absolute; inset: 0; overflow: hidden;
+  container: video / inline-size;
+  background: var(--video-bg); color: var(--hud-ink);
+  font-size: var(--fs-ui); line-height: 1.4;
+}
+/* 프레임 자리(4:3 그대로). JS가 left/top/width/height를 준다. 재기 전에는 칸 전체 */
+.video-frame { position: absolute; inset: 0; z-index: 0; }
+.video-media { display: block; width: 100%; height: 100%; object-fit: contain; }
+/* 영상이 없을 때는 프레임 자리만 가는 선으로 남긴다 */
+.video:not([data-state='live']) .video-frame { background: #060607; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .07); }
+.video[data-state='retry'] .video-media { opacity: .18; }
+
+/* 연결 상태 (프레임 가운데) */
+.video-state {
+  position: absolute; inset: 0; z-index: 1;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  padding: 16px; text-align: center;
+}
+.video-state-icon { flex: none; margin-bottom: 6px; color: rgb(255 255 255 / .5); }
+.video-state-title { color: var(--hud-ink); font-size: var(--fs-body); font-weight: 500; }
+.video-state-sub { color: var(--hud-ink-2); font-size: var(--fs-ui); line-height: 1.6; }
+.video-state .btn.video-state-btn {
+  margin-top: 10px; pointer-events: auto;
+  border-color: #33363b; background: #161718; color: #f2f3f5;
+}
+.video-state .btn.video-state-btn:hover { background: #1c1d20; }
+.video-state .btn.video-state-btn:active { background: #232427; }
+.video[data-slot='pip'] .video-state { gap: 2px; padding: 6px; }
+.video[data-slot='pip'] .video-state-icon { margin-bottom: 2px; }
+.video[data-slot='pip'] .video-state-title { font-size: var(--fs-label); }
+
+/* 오른쪽 위 연결 도구: 다시 연결 | 닫기(연결 끊기). 보기 탭(32px)과 같은 높이.
+   둘은 하는 일이 반대라 붙여 두지 않는다: 사이를 띄우고 가운데 1px 선, 닫기는 한 단계 흐리게 */
+.video-tools {
+  --vt: 26px; --vt-gap: 4px;
+  position: absolute; top: 8px; right: 8px; z-index: 4;
+  display: flex; align-items: center; gap: var(--vt-gap); height: var(--h-bar); padding: 2px;
+  border: 1px solid var(--hud-line); border-radius: var(--r-2);
+  background: rgb(10 11 12 / .78); box-shadow: var(--shadow-float);
+}
+.video-tool {
+  position: relative; display: grid; place-items: center; width: var(--vt); height: var(--vt); padding: 0;
+  border: 0; border-radius: var(--r-1); background: transparent; color: var(--hud-ink-2); cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.video-tool:hover { background: rgb(255 255 255 / .1); color: #fff; }
+.video-tool:active { background: rgb(255 255 255 / .16); }
+.video-tool:focus-visible { outline-offset: -2px; }
+.video-tool.is-close { color: rgb(255 255 255 / .5); }
+.video-tools-sep { flex: none; width: 1px; height: 50%; background: rgb(255 255 255 / .18); }
+/* 배지·시계는 연결 도구 왼쪽에 6px 띄워 놓는다 (판 폭 + 6 = 테두리 2 + 안쪽 4 + 단추 둘 + 간격 둘 + 선 1 + 6) */
+.video[data-tools] { --tools-w: calc(26px * 2 + 4px * 2 + 1px + 12px); }
+/* 터치 기기의 넓은 배치(태블릿·터치 노트북): 보기 탭(44px)과 같은 판 높이에 38px 단추, 사이 6px */
+@media (pointer: coarse) {
+  .app:is([data-bp='desktop'], [data-bp='tablet']) .video-tools { --vt: 38px; --vt-gap: 6px; height: 44px; }
+  .app:is([data-bp='desktop'], [data-bp='tablet']) .video[data-tools] { --tools-w: calc(38px * 2 + 6px * 2 + 1px + 12px); }
+}
+
+/* --hud-band는 VideoPanel이 getComputedStyle로 읽는다. 길이로 등록해야 calc()가 px 값으로 풀린다 */
+@property --hud-band { syntax: '<length>'; inherits: true; initial-value: 0px; }
+
+/* ── HUD 겹침 칸: 아래 줄(비행 정보 · 명령 묶음)을 격자로 쌓는다 ───────────
+   FlightHud 뿌리(.hud)는 display: contents라 그 안의 .hud-dash와 App이 옆에 그리는 .action-stack이
+   같은 격자에 놓인다. 보통은 비행 정보 위·명령 아래로 쌓고, 넓으면(≥968) 한 줄에 나란히 두되
+   비행 정보가 가운데에 오도록 왼쪽에도 240px을 비운다.
+   명령 줄은 높이를 고정한다(--act-h: 안내 두 줄 + 버튼). 안내가 생기고 사라져도 비행 정보가 움직이지 않는다.
+   --hud-band: 프레임 아래에 비워 둘 띠 높이. VideoPanel이 읽어 프레임을 그 위에 놓으므로
+   비행 정보는 언제나 검은 띠 위에 앉는다 (휴대폰 배치는 0: 받침 위에 겹친다).
+   아래 여백 9px: 버튼 아래 끝이 기체 열 명령 줄의 버튼 아래 끝과 같은 줄에 온다. */
+.video-hud {
+  --hud-pad-b: 9px;
+  --act-h: 96px; /* 안내(46) + 6 + 버튼(44) */
+  --compass: 120px;
+  --heading-h: 18px;
+  --dash-h: calc(var(--heading-h) + 2px + var(--compass));
+  --hud-band: calc(var(--hud-pad-b) + var(--act-h) + 8px + var(--dash-h) + 12px);
+  position: absolute; inset: 0; z-index: 2; pointer-events: none;
+  display: grid; align-content: end; align-items: end; row-gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto var(--act-h);
+  grid-template-areas: 'dash' 'act';
+  padding: 12px max(12px, var(--reserve-bottom-right)) var(--hud-pad-b) max(12px, var(--reserve-bottom-left));
+}
+/* 중간 폭(740–967, 1440–1600 화면의 큰 화면): 비행 정보(≥440)와 명령 묶음을 한 줄에. 띠는 비행 정보 높이만큼만이라
+   프레임이 폭에 맞춰져 양옆 검은 띠가 생기지 않는다 (1600: 776×582). 왼쪽은 비우지 않는다 (가운데 맞춤까지 하면 비행 정보가 좁다) */
+@container video (min-width: 740px) and (max-width: 967px) {
+  .video-hud {
+    --act-h: 186px; /* 보조 버튼 둘이 더해진 높이 (넓은 화면과 같다) */
+    --hud-band: calc(var(--hud-pad-b) + max(var(--dash-h), var(--act-h)) + 12px);
+    grid-template-columns: minmax(0, 1fr) 240px; grid-template-rows: auto; grid-template-areas: 'dash act'; column-gap: 12px;
+  }
+  .video[data-slot='main'] .action-sub { display: flex; }
+}
+@container video (min-width: 968px) {
+  .video-hud {
+    --compass: 140px;
+    --heading-h: 20px;
+    --act-h: 186px; /* 안내(46) + 보조 버튼 둘(40 + 40) + 시작·중지(44) + 사이 6 × 3 */
+    --hud-band: calc(var(--hud-pad-b) + max(var(--dash-h), var(--act-h)) + 12px);
+    grid-template-columns: 240px minmax(0, 1fr) 240px; grid-template-rows: auto; grid-template-areas: 'ai dash act'; column-gap: 12px;
+  }
+  .video[data-slot='main'] .action-sub { display: flex; }
+  .video[data-slot='main'] .ai-panel { display: block; }
+}
+/* 큰 화면이 아닌 칸과 휴대폰 배치에는 띠가 없다 (명령 묶음도 없다) */
+.video:not([data-slot='main']) > .video-hud,
+.app:is([data-bp='mobile'], [data-bp='compact'], [data-bp='landscape']) .video-hud {
+  --hud-band: 0px; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: 'dash'; column-gap: 0;
+  padding-bottom: 12px;
+}
+.hud { display: contents; }
+
+/* 오른쪽 위: 출처 배지 (+ 전체 화면에서 시계). 연결 도구와 같은 32px 판 */
+.hud-corner {
+  position: absolute; top: 8px; right: calc(8px + var(--tools-w, 0px)); z-index: 3;
+  display: flex; align-items: center; gap: 6px; height: var(--h-bar); padding: 0 4px;
+  border: 1px solid var(--hud-line); border-radius: var(--r-2);
+  background: rgb(10 11 12 / .78); box-shadow: var(--shadow-float);
+}
+/* 넓은 화면: 상단 바(시각)와 원격 측정 줄(영상 상태)이 같은 것을 보여 주므로 전체 화면에서만 */
+.app:is([data-bp='desktop'], [data-bp='tablet']) .view[data-slot='main']:not(:fullscreen) .hud-corner { display: none; }
+.hud-badge {
+  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px;
+  border: 1px solid rgb(255 255 255 / .28); border-radius: var(--r-1);
+  background: transparent; color: var(--hud-ink);
+  font: 560 11px/1 var(--font); letter-spacing: .4px; white-space: nowrap;
+}
+/* 영상이 들어오면 채운 초록 */
+.hud-badge[data-tone='live'] { border-color: var(--hud-live); background: var(--hud-live); color: #03140a; }
+.hud-badge[data-tone='off'] { color: var(--hud-ink-2); }
+.hud-badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pulse 1.6s ease-in-out infinite; }
+.hud-clock { padding: 0 4px; color: var(--hud-ink); font-size: var(--fs-ui); letter-spacing: .3px; }
+
+/* 출처 문구: 프레임 왼쪽 위 안쪽 (보기 탭 아래) */
+.hud-caption {
+  position: absolute; z-index: 3;
+  top: calc(max(var(--fy), var(--reserve-top-left)) + 8px); left: calc(var(--fx) + 8px);
+  max-width: calc(var(--fw) - 16px); height: 22px; padding: 0 8px; border-radius: var(--r-1);
+  background: var(--hud-plate); color: var(--hud-ink);
+  font-size: var(--fs-label); font-weight: 500; line-height: 22px; letter-spacing: .1px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* 기준선: 프레임 한가운데 */
+.hud-reticle {
+  position: absolute; z-index: 1; width: 60px; height: 60px; overflow: visible;
+  left: calc(var(--fx) + var(--fw) / 2); top: calc(var(--fy) + var(--fh) / 2); transform: translate(-50%, -50%);
+}
+.hud-reticle g { fill: none; stroke-linecap: round; }
+.reticle-under { stroke: rgb(0 0 0 / .42); stroke-width: 3; }
+.reticle-over { stroke: rgb(255 255 255 / .78); stroke-width: 1.25; }
+
+/* 아래 받침: 영상 위에 겹칠 때(휴대폰) 글자를 읽히게 하는 유일한 그라데이션 */
+.hud-scrim { position: absolute; right: 0; bottom: 0; left: 0; z-index: 0; height: 216px; background: var(--scrim); }
+/* 띠를 포기하고 영상 위에 겹친 큰 화면(태블릿, 낮은 창): 비행 정보 전체를 받친다 */
+.video[data-fit='overlay'] .hud-scrim { height: calc(var(--hud-band) + 24px); }
+
+/* ── 비행 정보: [지상 속도 · 이동 거리] (나침반) [경과 · 좌표] ─────────────
+   두 묶음은 같은 틀: 이름표 줄 → 큰 숫자 + 단위 → 작은 값 줄. 세 줄을 격자 줄로 맞춰 큰 숫자의 기준선이 같다 */
+.hud-dash { grid-area: dash; position: relative; z-index: 1; min-width: 0; container: dash / inline-size; }
+.hud-dash-in {
+  display: grid; align-items: end; column-gap: 20px; row-gap: 4px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  grid-template-areas:
+    'sl c ml'
+    'sv c mv'
+    'ss c ms';
+  text-shadow: 0 1px 2px rgb(0 0 0 / .55);
+}
+.hud-speed-l { grid-area: sl; }
+.hud-speed-v { grid-area: sv; }
+.hud-speed-s { grid-area: ss; }
+.hud-mission-l { grid-area: ml; }
+.hud-mission-v { grid-area: mv; }
+.hud-mission-s { grid-area: ms; }
+.hud-speed-l, .hud-speed-v, .hud-speed-s { justify-self: end; }
+.hud-mission-l, .hud-mission-v, .hud-mission-s { justify-self: start; }
+.hud-label { display: flex; align-items: center; gap: 6px; height: 18px; color: var(--hud-ink-2); font-size: var(--fs-label); font-weight: 500; letter-spacing: var(--ls-label); white-space: nowrap; }
+.hud-read { display: flex; align-items: baseline; gap: 4px; min-width: 0; }
+.hud-big {
+  color: var(--hud-live); font: 500 var(--fs-hud)/1 var(--font); letter-spacing: -.6px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.hud-big[data-idle] { color: var(--hud-ink); }
+.hud-big[data-off] { color: var(--hud-ink-2); font-weight: 400; }
+.hud-unit { color: var(--hud-ink-2); font-size: var(--fs-body); font-weight: 500; white-space: nowrap; }
+.hud-tag {
+  display: inline-grid; place-items: center; height: 18px; padding: 0 5px;
+  border: 1px solid rgb(255 255 255 / .3); border-radius: var(--r-1); background: rgb(0 0 0 / .3);
+  color: var(--hud-ink-2); font: 500 11px/1 var(--font); letter-spacing: .2px; text-shadow: none;
+}
+.hud-sub { display: flex; align-items: baseline; gap: 6px; height: 16px; color: var(--hud-ink-2); font-size: var(--fs-label); line-height: 16px; white-space: nowrap; }
+.hud-k { color: var(--hud-ink-2); font-size: var(--fs-label); font-weight: 500; }
+.hud-v { color: var(--hud-ink); font-size: var(--fs-ui); font-weight: 500; }
+
+/* 나침반 (120px, 넓은 화면 140px, 좁은 화면 72px) */
+.hud-compass { grid-area: c; display: grid; justify-items: center; gap: 2px; }
+.hud-heading {
+  height: var(--heading-h); padding: 0 6px; border-radius: var(--r-1); background: var(--hud-plate);
+  color: var(--hud-live); font: 500 13px/var(--heading-h) var(--font); letter-spacing: .2px; white-space: nowrap;
+}
+.hud-heading[data-off] { color: var(--hud-ink-2); font-size: var(--fs-label); font-weight: 500; }
+.compass { display: block; width: var(--compass); height: var(--compass); overflow: visible; }
+.compass-face { fill: rgb(8 9 10 / .52); }
+.compass-core { fill: rgb(0 0 0 / .3); }
+.compass-ring-in { fill: none; stroke: rgb(255 255 255 / .13); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.compass-rim { fill: none; stroke: rgb(255 255 255 / .72); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.compass-card { transition: transform .45s var(--ease); }
+.compass-tick { stroke: rgb(255 255 255 / .5); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.compass-tick.is-major { stroke: rgb(255 255 255 / .95); stroke-width: 1.25; }
+.compass-label { fill: rgb(255 255 255 / .8); font: 500 10px var(--font); text-anchor: middle; dominant-baseline: central; }
+.compass-label.is-cardinal { fill: #fff; font-size: 13px; font-weight: 560; }
+.compass-lubber { stroke: var(--hud-live); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.craft-l { fill: #9cc2ff; }
+.craft-r { fill: var(--hud-blue); }
+.compass.is-unknown .compass-card { opacity: .4; }
+.compass.is-unknown .compass-lubber { stroke: rgb(255 255 255 / .4); }
+.compass.is-unknown .craft-l, .compass.is-unknown .craft-r { fill: rgb(255 255 255 / .45); }
+
+/* 넓은 큰 화면(≥968): 숫자와 나침반을 키워 띠를 채운다 */
+@container video (min-width: 968px) {
+  .hud:not([data-compact]) .hud-big { font-size: 36px; }
+  .hud:not([data-compact]) .hud-heading { font-size: var(--fs-title); }
+  .hud:not([data-compact]) .hud-dash-in { column-gap: 28px; }
+}
+
+/* 비행 정보가 좁을 때(태블릿에서 작은 창 옆, 388px): 두 묶음을 왼쪽에 나란히, 나침반은 오른쪽 */
+@container dash (max-width: 439px) {
+  .hud:not([data-compact]) .hud-dash-in {
+    grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 16px;
+    grid-template-areas:
+      'sl ml c'
+      'sv mv c'
+      'ss ms c';
+  }
+  .hud:not([data-compact]) :is(.hud-speed-l, .hud-speed-v, .hud-speed-s) { justify-self: start; }
+  .hud:not([data-compact]) .hud-big { font-size: 26px; }
+  .hud:not([data-compact]) .hud-mission-s { min-width: 0; overflow: hidden; text-overflow: ellipsis; justify-self: stretch; }
+}
+
+/* ── 휴대폰 배치(휴대폰·가로 휴대폰·768–1023): 영상 위 받침에 겹친다.
+   칸이 좁으면(<600, 휴대폰) 속도 · 72px 나침반 · 경과만. 넉넉하면(768 세로 태블릿) 넓은 화면과 같은 120px 나침반과 이동 거리·좌표 ── */
+@container video (max-width: 599px) {
+  .hud[data-compact] .hud-dash-in { column-gap: 12px; grid-template-rows: auto auto; grid-template-areas: 'sl c ml' 'sv c mv'; }
+  .hud[data-compact] .hud-dash-in > :is(.hud-speed-v, .hud-mission-v) { margin-bottom: 14px; }
+  .hud[data-compact] :is(.hud-speed-s, .hud-mission-s, .hud-long) { display: none; }
+  .hud[data-compact] .hud-big { font-size: 22px; letter-spacing: -.4px; }
+  .hud[data-compact] .hud-unit { font-size: var(--fs-label); }
+  .hud[data-compact] .hud-heading { --heading-h: 16px; font-size: var(--fs-label); }
+  .hud[data-compact] .hud-scrim { height: 132px; }
+  .hud[data-compact] .hud-reticle { width: 44px; height: 44px; }
+  .hud[data-compact] .compass { width: 72px; height: 72px; }
+  .hud[data-compact] :is(.compass-label:not(.is-cardinal), .compass-ring-in, .compass-tick:not(.is-major)) { display: none; }
+  .hud[data-compact] .compass-label.is-cardinal { font-size: 19px; }
+}
+
+/* 휴대폰 계열: 닫기(✕)는 메뉴로 옮기고 다시 연결 하나만 둔다. 32px 높이를 지키고 누르는 자리만 44px로 넓힌다 */
+.app:is([data-bp='mobile'], [data-bp='compact'], [data-bp='landscape']) .video-tool { width: 34px; }
+.app:is([data-bp='mobile'], [data-bp='compact'], [data-bp='landscape']) :is(.video-tool.is-close, .video-tools-sep) { display: none; }
+.app:is([data-bp='mobile'], [data-bp='compact'], [data-bp='landscape']) .video-tool::before { content: ''; position: absolute; inset: -9px -5px; }
+.app:is([data-bp='mobile'], [data-bp='compact'], [data-bp='landscape']) .video[data-tools] { --tools-w: 46px; }
+
+/* ── 명령 묶음: 큰 영상 오른쪽 아래 240px. 판 없이 버튼과 안내가 각자 판을 가진다 ── */
+.action-stack {
+  grid-area: act; justify-self: end; align-self: end; position: relative; z-index: 1;
+  display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; width: 240px;
+  pointer-events: auto;
+}
+.action-note {
+  display: flex; align-items: flex-start; gap: 6px; padding: 6px 10px;
+  border: 1px solid rgb(255 255 255 / .1); border-radius: var(--r-2); background: var(--hud-panel);
+  color: var(--hud-ink); font-size: var(--fs-label); line-height: 16px;
+}
+.action-note-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.action-note[data-status='info'] { color: var(--hud-ink-2); }
+.action-note > svg { flex: none; margin-top: 2px; }
+.action-note .s-info { color: var(--hud-ink-2); }
+.action-note .s-warning { color: var(--hud-warn); }
+.action-note .s-serious { color: #fb923c; }
+.action-note .s-critical { color: var(--hud-crit); }
+.action-btn.btn { justify-content: flex-start; gap: 10px; width: 100%; height: var(--h-btn-lg); padding: 0 8px 0 14px; border-radius: var(--r-2); font-size: var(--fs-body); box-shadow: var(--shadow-float); }
+.action-btn .stop-label { flex: 1; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; }
+.action-btn.btn.primary { border-color: var(--hud-blue); background: var(--hud-blue); }
+.action-btn.btn.primary:hover:not(:disabled, [aria-disabled='true']) { border-color: #4489f7; background: #4489f7; }
+.action-btn.btn.primary:active:not(:disabled, [aria-disabled='true']) { border-color: #256bd9; background: #256bd9; }
+.action-btn.btn[aria-disabled='true']:not(.is-waiting) { opacity: 1; border-color: rgb(255 255 255 / .08); background: #1b1c1e; color: rgb(255 255 255 / .4); }
+/* 영상 위 빨간 버튼은 테마와 관계없이 같은 색 */
+.video .btn.danger { border-color: #ef3b3b; background: #ef3b3b; color: #fff; }
+.video .btn.danger:hover:not(:disabled, [aria-disabled='true']) { border-color: #f25555; background: #f25555; }
+.video .btn.danger:active:not(:disabled, [aria-disabled='true']) { border-color: #d42f2f; background: #d42f2f; }
+
+/* 보조 명령: 반투명 검은 판, 아이콘 + 이름 (+ 키) */
+.action-sub {
+  display: none; align-items: center; gap: 10px; width: 100%; height: 40px; padding: 0 8px 0 14px;
+  border: 1px solid rgb(255 255 255 / .12); border-radius: var(--r-2);
+  background: var(--hud-panel); color: var(--hud-ink);
+  font: 500 var(--fs-body)/1 var(--font); text-align: left; cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.action-sub span { flex: 1; }
+.action-sub:hover:not([aria-disabled='true']) { background: rgb(40 42 46 / .9); }
+.action-sub[aria-disabled='true'] { color: rgb(255 255 255 / .4); cursor: default; }
+.action-sub-kbd.kbd { height: 22px; padding: 0 7px; border-color: rgb(255 255 255 / .3); background: transparent; color: var(--hud-ink-2); font-size: 10px; }
+
+/* ── AI 인식: 큰 영상 왼쪽 아래 240px ───────────────────── */
+.ai-panel {
+  display: none; grid-area: ai; align-self: end; position: relative; z-index: 1; pointer-events: auto;
+  border: 1px solid rgb(255 255 255 / .12); border-radius: var(--r-2); background: var(--hud-panel); color: var(--hud-ink);
+}
+.ai-head {
+  display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px;
+  border-bottom: 1px solid rgb(255 255 255 / .1); font-size: var(--fs-ui); font-weight: 600;
+}
+.ai-processed { margin-left: auto; color: var(--hud-ink-2); font-weight: 500; }
+.ai-counts { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; padding: 10px 4px 12px; }
+.ai-counts div { display: grid; gap: 4px; padding: 0 8px; text-align: center; }
+.ai-counts div + div { border-left: 1px solid rgb(255 255 255 / .1); }
+.ai-counts dt { color: var(--hud-ink-2); font-size: var(--fs-label); white-space: nowrap; }
+.ai-counts dd { margin: 0; font-size: 24px; font-weight: 600; line-height: 1; }
+.ai-counts [data-hot] dd { color: var(--pin); }
+
+/* ── 중지 버튼 (영상 위, 기체 패널, 명령 줄, 창 머리 어디서나) ─────────── */
+.stop-btn .stop-label { min-width: 0; }
+.stop-kbd.kbd {
+  margin-left: auto; height: 22px; padding: 0 7px;
+  border-color: rgb(255 255 255 / .42); border-bottom-width: 1px; background: rgb(0 0 0 / .18); color: #fff;
+  font-size: 10px; letter-spacing: .2px;
+}
+/* 중지하는 중: 꺼진 버튼이 아니라 '진행 중'으로 보이게 흐리지 않고 빨간 테두리만 남긴다 */
+.btn.danger.stop-btn.is-waiting {
+  opacity: 1; cursor: progress;
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+  background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--text);
+}
+.btn.danger.stop-btn.is-waiting > svg { color: var(--danger); }
+.video .btn.danger.stop-btn.is-waiting { border-color: rgb(239 59 59 / .55); background: rgb(239 59 59 / .16); color: #fff; }
+.video .btn.danger.stop-btn.is-waiting > svg { color: var(--hud-crit); }
+
+/* ── 원격 측정 줄 (40px, 검정) ───────────────────────────────────────── */
+.tstrip {
+  position: relative; container: tstrip / inline-size;
+  display: flex; align-items: center; min-width: 0; height: var(--h-strip);
+  border-bottom: 1px solid #1d1f22; background: var(--strip-bg); color: #f2f3f5;
+}
+/* 항목은 한 줄에 차례로. 첫 글자는 아래 큰 화면의 보기 탭과 같은 세로선(왼쪽 8px)에 맞춘다.
+   좁으면 덜 중요한 꼬리부터 감추고(아래 컨테이너 쿼리), 그래도 넘치면 마지막 항목만 말줄임 */
+.ts-items { display: flex; flex-wrap: nowrap; min-width: 0; height: 100%; margin: 0; padding: 0; overflow: hidden; }
+.ts-item { position: relative; flex: none; height: var(--h-strip); padding: 0 12px; line-height: var(--h-strip); white-space: nowrap; }
+.ts-item:first-child { padding-left: 8px; }
+.ts-item:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ts-item + .ts-item::before { content: ''; position: absolute; top: 12px; left: 0; width: 1px; height: 16px; background: #2a2c30; }
+.ts-item dt { display: inline; margin-right: 6px; color: var(--hud-muted); font-size: var(--fs-label); font-weight: 500; letter-spacing: var(--ls-label); }
+.ts-item dd { display: inline; margin: 0; font-size: var(--fs-body); font-weight: 500; }
+.ts-item dd > svg { margin-right: 4px; vertical-align: -1px; }
+.ts-detail { margin-left: 5px; }
+.ts-dot { margin: 0 5px; color: var(--hud-muted); }
+.ts-tail { color: #c9cdd2; }
+.ts-item[data-tone='muted'] dd { color: var(--hud-muted); }
+.ts-item[data-tone='warning'] dd, .ts-item[data-tone='warning'] .ts-tail { color: var(--hud-warn); }
+.ts-item[data-tone='critical'] dd, .ts-item[data-tone='critical'] .ts-tail { color: var(--hud-crit); }
+.tstrip .s-warning { color: var(--hud-warn); }
+.tstrip .s-critical { color: var(--hud-crit); }
+/* AI 확인 진행선: 줄 전체 폭, 아래 테두리 자리(2px). 채운 만큼만 초록, 나머지는 테두리 그대로 */
+.ts-progress { position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; overflow: hidden; pointer-events: none; }
+.ts-progress > span { display: block; height: 100%; background: var(--hud-live); opacity: .9; }
+
+/* 좁으면 덜 중요한 것부터 줄인다: 해상도 → fps·최고 일치도 → 짧은 이름표.
+   1280 화면의 552px 줄은 해상도만 빼면 모두 들어간다 */
+@container tstrip (max-width: 720px) { .ts-detail { display: none; } }
+@container tstrip (max-width: 600px) {
+  .ts-item { padding: 0 10px; }
+  .ts-item:first-child { padding-left: 8px; }
+}
+@container tstrip (max-width: 540px) {
+  .ts-video:not([data-tone]) .ts-tail, .ts-found .ts-tail { display: none; }
+}
+@container tstrip (max-width: 500px) {
+  .ts-item { padding: 0 9px; }
+  .ts-item:first-child { padding-left: 8px; }
+  .ts-item dt[data-short] { font-size: 0; letter-spacing: 0; }
+  .ts-item dt[data-short]::after { content: attr(data-short); font-size: var(--fs-label); letter-spacing: var(--ls-label); }
+}
