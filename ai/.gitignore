@@ -1,0 +1,10 @@
+.cache/
+__pycache__/
+*.pyc
+.venv/
+logs/
+.DS_Store
+models/depth-anything-v2/*.pth
+!models/depth-anything-v2/nyu-indoor-large.pth
+models/siglip2/
+depth_calibration.json

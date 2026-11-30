@@ -1,0 +1,9 @@
+ultralytics==8.4.193
+torch>=2.5
+torchvision
+opencv-python
+numpy
+Pillow
+transformers>=4.56
+sentencepiece
+protobuf

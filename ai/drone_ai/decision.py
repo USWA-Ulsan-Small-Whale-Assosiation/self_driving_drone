@@ -1,0 +1,87 @@
+"""Experimental camera-frame proposals. Never a flight-controller command."""
+import math
+import numpy as np
+
+
+def regions(depth, maximum):
+    h,w=depth.shape
+    out={}
+    # Include the full height: no YOLO detection required (e.g. a wall).
+    for name,a,b in [('left',0,.33),('front',.33,.67),('right',.67,1)]:
+        roi=depth[:,int(a*w):int(b*w)]
+        valid=np.isfinite(roi)&(roi>0)&(roi<.98*maximum)
+        coverage=float(valid.mean()) if roi.size else 0
+        out[name]={'valid_fraction':round(coverage,4),'depth_p05_m':round(float(np.percentile(roi[valid],5)),3) if valid.any() else None}
+    return out
+
+
+def indoor_regions(depth, limit=10.):
+    # NYU supervision used valid depths up to 10 m (`limit`, in the same scaled
+    # metres as `depth`). A locally missing patch or a small nearby surface can
+    # be hidden by a whole-sector percentile.
+    bounded = np.where(depth <= limit, depth, np.nan)
+    out = regions(bounded, math.inf)
+    w = depth.shape[1]
+    for name, start, end in [('left', 0, .33), ('front', .33, .67), ('right', .67, 1)]:
+        roi = bounded[:, int(start*w):int(end*w)]
+        nearest = math.inf
+        coverage = 1.
+        for band in np.array_split(roi, 4, axis=0):
+            for tile in np.array_split(band, 4, axis=1):
+                valid = np.isfinite(tile) & (tile > 0)
+                coverage = min(coverage, float(valid.mean()) if tile.size else 0.)
+                if valid.any():
+                    nearest = min(nearest, float(np.percentile(tile[valid], 5)))
+        out[name].update(nearest_tile_p05_m=nearest if math.isfinite(nearest) else None,
+                         min_tile_valid_fraction=coverage)
+    return out
+
+
+def decide(sectors, telemetry, captured_at, now, perception_ok=True):
+    result={'action':'HOLD','reason':'unknown','execute':False,'coordinate_frame':'camera_image',
+            'suggested_speed_mps':0.,'suggested_yaw_deg':None,'suggested_lateral_m':None,
+            'requires_flight_controller_validation':True,'depth_calibrated':False,
+            'generated_at_unix_s':now,'expires_at_unix_s':now+0.5}
+    def hold(reason):
+        return dict(result,reason=reason)
+    if not perception_ok: return hold('perception_failed')
+    if not math.isfinite(captured_at) or not 0 <= now-captured_at <= 2: return hold('stale_or_future_frame')
+    try:
+        ts=float(telemetry['timestamp_unix_s']); speed=float(telemetry['speed_mps'])
+        if not all(map(math.isfinite,[ts,speed])) or not 0 <= now-ts <= 2 or not 0 <= speed <= 10: return hold('invalid_or_stale_telemetry')
+    except (KeyError,TypeError,ValueError): return hold('missing_telemetry')
+    if telemetry.get('flight_state')!='flying': return hold('not_flying')
+    if telemetry.get('position_valid') is not True: return hold('position_unavailable')
+    distances = {}
+    for name in ('left', 'front', 'right'):
+        sector = sectors.get(name, {})
+        coverage = sector.get('min_tile_valid_fraction', sector.get('valid_fraction'))
+        distance = sector.get('nearest_tile_p05_m', sector.get('depth_p05_m'))
+        if not isinstance(coverage, (int, float)) or not .9 <= coverage <= 1:
+            return hold('insufficient_depth')
+        if not isinstance(distance, (int, float)) or not math.isfinite(distance) or distance <= 0:
+            return hold('insufficient_depth')
+        distances[name] = distance
+    # Experimental margins, not calibrated braking guarantees.
+    threshold=1.5+speed*.5+speed*speed/(2*.5)
+    result['stop_threshold_m']=round(threshold,3)
+    if min(distances.values())<.75: return dict(result,reason='near_obstacle')
+    if distances['front']<=threshold:
+        best=max(('left','right'),key=distances.get)
+        return dict(result,reason='front_obstacle',preferred_scan_direction=best if distances[best]>threshold+.5 else None)
+    return dict(result,action='MOVE_FORWARD',reason='front_depth_above_experimental_margin',suggested_speed_mps=.2)
+
+
+def iou(a,b):
+    x=max(0,min(a[2],b[2])-max(a[0],b[0])); y=max(0,min(a[3],b[3])-max(a[1],b[1]))
+    inter=x*y
+    return inter/max(1e-9,(a[2]-a[0])*(a[3]-a[1])+(b[2]-b[0])*(b[3]-b[1])-inter)
+
+
+def merge(objects, people):
+    # Prefer person-specialist boxes; unmatched Objects365 people are retained.
+    merged=[dict(x) for x in people]
+    for d in objects:
+        if d['name'].lower()=='person' and any(p['name'].lower()=='person' and iou(d['bbox_xyxy'],p['bbox_xyxy'])>=.5 for p in merged): continue
+        merged.append(dict(d))
+    return merged

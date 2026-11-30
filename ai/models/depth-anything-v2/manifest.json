@@ -1,0 +1,20 @@
+{
+  "source_commit": "a561b849ebae10a6f5ef49e26c83cbbcd36c71bf",
+  "models": {
+    "indoor": {
+      "file": "nyu-indoor-large.pth",
+      "sha256": "ca2792a4f809467dd20e6c5053f99a65547e957b09ff958c0c64f91993a3711a",
+      "size": 1341416593,
+      "training_run": "20261130-104435-e74c35",
+      "training_data": "NYU Depth V2"
+    },
+    "outdoor": {
+      "file": "outdoor-large.pth",
+      "sha256": "239b1054a369e66da2576e9a118d6d7c12d90dc8ebe609579a9a09cd8e05fe38",
+      "size": 1341401064,
+      "repo": "depth-anything/Depth-Anything-V2-Metric-VKITTI-Large",
+      "revision": "070e97e4b80e317ec1d03c19927304f4091a180b",
+      "source_file": "depth_anything_v2_metric_vkitti_vitl.pth"
+    }
+  }
+}
