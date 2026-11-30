@@ -157,6 +157,22 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 
+/* 판단 알고리즘의 제안: 프레임 위쪽 가운데 (출처 문구 아래 줄). 회피·상승은 주의색으로 채운다 */
+.hud-advice {
+  position: absolute; z-index: 3;
+  top: calc(max(var(--fy), var(--reserve-top-left)) + 38px); left: calc(var(--fx) + var(--fw) / 2); transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 6px; max-width: calc(var(--fw) - 16px); height: 28px; padding: 0 10px;
+  border: 1px solid var(--hud-line); border-radius: var(--r-2);
+  background: var(--hud-panel); color: var(--hud-ink);
+  font-size: var(--fs-ui); line-height: 1; white-space: nowrap; overflow: hidden;
+}
+.hud-advice > svg { flex: none; }
+.hud-advice strong { font-weight: 600; }
+.hud-advice span { color: var(--hud-ink-2); font-size: var(--fs-label); overflow: hidden; text-overflow: ellipsis; }
+.hud-advice[data-tone='avoid'] { border-color: var(--hud-warn); background: var(--hud-warn); color: #1a1000; }
+.hud-advice[data-tone='avoid'] span { color: rgb(26 16 0 / .78); }
+.hud-advice[data-tone='go'] > svg, .hud-advice[data-tone='go'] strong { color: var(--hud-live); }
+
 /* 기준선: 프레임 한가운데 */
 .hud-reticle {
   position: absolute; z-index: 1; width: 60px; height: 60px; overflow: visible;
@@ -217,6 +233,22 @@
   color: var(--hud-live); font: 500 13px/var(--heading-h) var(--font); letter-spacing: .2px; white-space: nowrap;
 }
 .hud-heading[data-off] { color: var(--hud-ink-2); font-size: var(--fs-label); font-weight: 500; }
+/* 나침반이 없는 기체(노트북): 방향 이름표를 눌러 카메라 방향을 직접 고른다 */
+.hud-compass { position: relative; }
+.hud-heading-set { border: 0; cursor: pointer; pointer-events: auto; }
+.hud-heading-set:hover { background: rgb(0 0 0 / .8); color: #fff; }
+.hud-heading-pick {
+  position: absolute; bottom: calc(100% + 6px); left: 50%; z-index: 3; transform: translateX(-50%);
+  display: grid; gap: 6px; padding: 8px; border: 1px solid var(--hud-line); border-radius: var(--r-1);
+  background: rgb(8 9 10 / .92); box-shadow: var(--shadow-pop); pointer-events: auto;
+}
+.hud-heading-pick-t { margin: 0; color: var(--hud-ink-2); font-size: var(--fs-label); line-height: 1.4; text-align: center; white-space: nowrap; }
+.hud-heading-pick-grid { display: grid; grid-template-columns: repeat(3, 40px); gap: 4px; }
+.hud-heading-pick button {
+  height: 30px; border: 1px solid var(--hud-line); border-radius: var(--r-1); background: transparent;
+  color: var(--hud-ink); font: 500 var(--fs-label) var(--font); cursor: pointer;
+}
+.hud-heading-pick button:hover { background: rgb(255 255 255 / .12); }
 .compass { display: block; width: var(--compass); height: var(--compass); overflow: visible; }
 .compass-face { fill: rgb(8 9 10 / .52); }
 .compass-core { fill: rgb(0 0 0 / .3); }

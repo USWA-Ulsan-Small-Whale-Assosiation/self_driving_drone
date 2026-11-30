@@ -1,3 +1,4 @@
+import { ArrowBigLeft, ArrowBigRight, ArrowBigUp, MoveUp, OctagonPause } from 'lucide-react'
 import { useState } from 'react'
 import { isDemoMode } from '../api/demoApi'
 import { useNow } from '../hooks/useNow'
@@ -12,6 +13,22 @@ const LABELS = Array.from({ length: 12 }, (_, i) => {
   return { deg, text: deg % 90 === 0 ? 'NESW'[deg / 90] : String(deg / 10), cardinal: deg % 90 === 0 }
 })
 
+const NAMES = ['북', '북동', '동', '남동', '남', '남서', '서', '북서']
+function compassName(deg: number) {
+  return NAMES[Math.round(deg / 45) % 8]
+}
+// 방향 고르기 3×3 (위가 북, 가운데는 빈칸)
+const PICKS = [315, 0, 45, 270, null, 90, 225, 180, 135]
+
+// 판단 알고리즘의 제안: 행동마다 아이콘과 색조. 전방이 막혀 돌아가거나 넘어가는 제안은 주의색
+const ADVICE = {
+  AVOID_LEFT: { Icon: ArrowBigLeft, tone: 'avoid' },
+  AVOID_RIGHT: { Icon: ArrowBigRight, tone: 'avoid' },
+  CLIMB: { Icon: ArrowBigUp, tone: 'avoid' },
+  MOVE_FORWARD: { Icon: MoveUp, tone: 'go' },
+  HOLD: { Icon: OctagonPause, tone: 'hold' },
+} as const
+
 const BADGE = {
   off: '꺼짐',
   wait: '연결 대기',
@@ -24,12 +41,17 @@ const BADGE = {
 // HUD를 꺼도 배지와 출처 문구는 남는다. 넓은 화면에서는 배지·시계가 상단 바·원격 측정 줄과 겹치므로 전체 화면일 때만 보인다 (hud.css).
 // 두 묶음은 같은 틀: 이름표 한 줄 → 큰 숫자 + 단위 → 작은 값 한 줄. 큰 숫자가 같은 줄에 놓여 기준선이 맞는다.
 // compact(휴대폰 배치)라도 칸이 넉넉하면(≥600, 세로 태블릿) 넓은 화면과 같은 HUD를 쓴다. 줄이는 일은 hud.css 컨테이너 쿼리가 한다.
-export function FlightHud({ video, telemetry, session, slot, compact, showHud, showReticle }: FlightHudProps) {
+export function FlightHud({ video, telemetry, session, slot, compact, showHud, showReticle, onlineSince, onSetHeading, headingCalibrated, decision }: FlightHudProps) {
+  const [picking, setPicking] = useState(false)
+  const calibrated = headingCalibrated !== false
   const now = useNow(1000)
   const main = slot === 'main'
   const { headingDeg, speedMps, position, distanceM } = telemetry
   const running = session?.state === 'running' || session?.state === 'stopping'
-  const elapsed = session ? formatDuration(((session.endedAt ?? now) - session.startedAt) / 1000) : null
+  // 탐색 전에는 연결된 뒤 지난 시간을 보여 준다 (보내는 백엔드만)
+  const since = session ? session.startedAt : onlineSince ?? null
+  const elapsed = since === null ? null : formatDuration(Math.max(0, (session?.endedAt ?? now) - since) / 1000)
+  const elapsedLabel = session || since === null ? '경과' : '연결 경과'
   let tone: 'off' | 'wait' | 'live' = 'live'
   if (!video.open) {
     tone = 'off'
@@ -58,6 +80,17 @@ export function FlightHud({ video, telemetry, session, slot, compact, showHud, s
 
       {video.open && slot !== 'pip' && !isDemoMode() && <p className="hud-caption">{video.caption}</p>}
 
+      {video.live && slot !== 'pip' && decision?.action && decision.label && (() => {
+        const { Icon, tone } = ADVICE[decision.action]
+        return (
+          <p className="hud-advice" data-tone={tone} role="status" title="판단 알고리즘의 제안 · 기체에 보내지 않습니다">
+            <Icon size={16} strokeWidth={2} aria-hidden="true" />
+            <strong>{decision.label}</strong>
+            {decision.reason && <span>{decision.reason}</span>}
+          </p>
+        )
+      })()}
+
       {main && showHud && (
         <>
           <div className="hud-scrim" aria-hidden="true" />
@@ -79,14 +112,44 @@ export function FlightHud({ video, telemetry, session, slot, compact, showHud, s
               </p>
 
               <div className="hud-compass">
-                <span className="hud-heading" data-off={headingDeg === null || undefined} aria-label={headingDeg === null ? '진행 방향 알 수 없음' : `진행 방향 ${headingDeg}도`}>
-                  {headingDeg === null ? '방향 —' : <>{String(headingDeg).padStart(3, '0')}°</>}
-                </span>
+                {onSetHeading ? (
+                  <>
+                    <button
+                      type="button"
+                      className="hud-heading hud-heading-set"
+                      data-off={headingDeg === null || !calibrated || undefined}
+                      aria-expanded={picking}
+                      aria-label={calibrated && headingDeg !== null ? `방향 ${headingDeg}도 ${compassName(headingDeg)} · 기준 다시 맞추기` : '북쪽 기준 맞추기: 웹캠이 지금 보는 방향 알려 주기'}
+                      onClick={() => setPicking((open) => !open)}
+                    >
+                      {headingDeg === null && '방향 —'}
+                      {headingDeg !== null && calibrated && <>{String(headingDeg).padStart(3, '0')}° {compassName(headingDeg)}</>}
+                      {headingDeg !== null && !calibrated && <>회전 {String(headingDeg).padStart(3, '0')}° · 북쪽 맞추기</>}
+                    </button>
+                    {picking && (
+                      <div className="hud-heading-pick" role="group" aria-label="웹캠이 지금 보는 방향">
+                        <p className="hud-heading-pick-t">웹캠이 지금 보는 방향<br />한 번 고르면 회전을 따라갑니다</p>
+                        <div className="hud-heading-pick-grid">
+                          {PICKS.map((pick) => pick === null ? <span key="center" aria-hidden="true" /> : (
+                            <button key={pick} type="button" onClick={() => { onSetHeading(pick); setPicking(false) }}>
+                              {compassName(pick)}
+                            </button>
+                          ))}
+                        </div>
+                        {calibrated && <button type="button" className="hud-heading-pick-clear" onClick={() => { onSetHeading(null); setPicking(false) }}>기준 지우기</button>}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <span className="hud-heading" data-off={headingDeg === null || undefined} aria-label={headingDeg === null ? '진행 방향 알 수 없음' : `진행 방향 ${headingDeg}도`}>
+                    {headingDeg === null ? '방향 —' : <>{String(headingDeg).padStart(3, '0')}°</>}
+                  </span>
+                )}
                 <Compass heading={headingDeg} />
               </div>
 
-              <p className="hud-label hud-mission-l"><span>경과</span></p>
-              <p className="hud-read hud-mission-v" aria-label={elapsed === null ? '경과 시간 없음' : `경과 ${elapsed}`}>
+              <p className="hud-label hud-mission-l"><span>{elapsedLabel}</span></p>
+              <p className="hud-read hud-mission-v" aria-label={elapsed === null ? '경과 시간 없음' : `${elapsedLabel} ${elapsed}`}>
                 <strong className="hud-big" data-off={elapsed === null || undefined} data-idle={(elapsed !== null && !running) || undefined} aria-hidden="true">
                   {elapsed ?? '—'}
                 </strong>

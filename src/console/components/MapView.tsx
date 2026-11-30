@@ -407,6 +407,7 @@ function fitPadding(compact: boolean): L.FitBoundsOptions {
 export function MapView({
   center,
   devicePos,
+  headingDeg,
   flying,
   track,
   area,
@@ -470,6 +471,7 @@ export function MapView({
   const lastLocated = useRef<{ map: L.Map; target: string } | null>(null)
   const handledFit = useRef(fitRequest)
   const initialAreaFitted = useRef(false)
+  const initialDeviceCentered = useRef(false)
   // 좁은 화면은 그리는 동안 지도를 키웠다가(shell.css) 저장하면 되돌린다. 그때 새 범위가 보기 탭·정보 줄 밑에 숨지 않게 다시 맞춘다
   const fitAfterSave = useRef(false)
   const lassoOn = drawState.active && !areaLocked
@@ -587,9 +589,11 @@ export function MapView({
   if (track.length > 1) {
     previousPosition = track[track.length - 2]
   }
-  const headingKnown = Boolean(previousPosition && devicePos)
+  const headingKnown = typeof headingDeg === 'number' || Boolean(previousPosition && devicePos)
   let heading = 0
-  if (previousPosition && devicePos) {
+  if (typeof headingDeg === 'number') {
+    heading = headingDeg
+  } else if (previousPosition && devicePos) {
     heading = Math.round(bearingDeg(previousPosition, devicePos) / 5) * 5
   }
   const icon = useMemo(() => droneIcon(heading, headingKnown, flying), [heading, headingKnown, flying])
@@ -612,6 +616,14 @@ export function MapView({
     if (!map || !follow || lassoOn || lat === undefined || lng === undefined) return
     if (measure(map)) map.panTo([lat, lng], { animate: !reducedMotion })
   }, [map, follow, lassoOn, lat, lng, reducedMotion])
+
+  // 기체 위치를 처음 받으면 지도를 한 번 그곳으로 옮긴다(시작 중심은 설정값일 뿐이다). 저장된 범위가 있으면 범위 맞춤이 우선이다.
+  const hasArea = Boolean(area && area.length >= 3)
+  useEffect(() => {
+    if (!map || initialDeviceCentered.current || lat === undefined || lng === undefined || lassoOn) return
+    initialDeviceCentered.current = true
+    if (!hasArea && measure(map)) map.setView([lat, lng], map.getZoom(), { animate: false })
+  }, [map, lat, lng, lassoOn, hasArea])
 
   // 처음 받은 저장 범위는 현재 지도 칸에 한 번만 맞춘다. 이후 조회·이동·배치 변경은 사용자의 보기를 유지한다.
   useEffect(() => {

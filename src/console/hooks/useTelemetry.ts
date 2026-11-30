@@ -88,7 +88,11 @@ export function useTelemetry(status: BackendStatus | null, receivedAt: number | 
     }
     return totalDistance
   }, [track])
-  const distance = status?.session ? trackM : null
+  const device = status?.device
+  const distance = status?.session || (device?.positionSource === 'browser' && pos) ? trackM : null
+  // 기체가 직접 잰 값을 보내면 그 값을 쓴다
+  if (typeof device?.speedMps === 'number') speedMps = device.speedMps
+  if (typeof device?.headingDeg === 'number') headingDeg = Math.round(device.headingDeg) % 360
 
   return { position: pos, headingDeg, speedMps, distanceM: distance }
 }

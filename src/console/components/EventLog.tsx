@@ -15,6 +15,7 @@ const KIND_LABEL: Record<LogKind, string> = {
   chat: '대상',
   area: '범위',
   video: '영상',
+  decision: '판단',
 }
 
 // 최근 이벤트 카드에 보이는 최대 줄 수 (36 + 6 × 28 = 204px)

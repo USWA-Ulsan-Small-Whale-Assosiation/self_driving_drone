@@ -39,7 +39,9 @@ MAX_FINDINGS = 200
 MAX_UPLOAD = 10 * 1024 * 1024
 MODEL_LABEL = {'objects.pt': 'Objects365 YOLO26l', 'person.pt': 'CrowdHuman YOLO26l'}
 
-ACTION_LABEL = {'HOLD': '정지 유지', 'MOVE_FORWARD': '전진 제안'}
+ACTION_LABEL = {'HOLD': '정지 유지', 'MOVE_FORWARD': '전진 제안', 'AVOID_LEFT': '왼쪽 회피 제안',
+                'AVOID_RIGHT': '오른쪽 회피 제안', 'CLIMB': '고도 상승 제안'}
+AVOID_NAME = {'left': '왼쪽', 'right': '오른쪽', 'up': '위'}
 REASON_LABEL = {
     'near_obstacle': '0.75 m 안에 장애물', 'front_obstacle': '전방 장애물',
     'front_depth_above_experimental_margin': '전방 여유 있음', 'insufficient_depth': '깊이 정보 부족',
@@ -351,6 +353,13 @@ class Backend:
                               for k, v in regions.items())
         text = (f"people {result['person_count']} | objects {result['detection_count']} | depth {depth_text} m | "
                 f"{decision['action']} {decision['reason']} | {rate:.1f} fps")
+        # 회피·상승 제안은 화면 가운데에서 그 방향으로 화살표를 그린다
+        vector = {'AVOID_LEFT': (-1, 0), 'AVOID_RIGHT': (1, 0), 'CLIMB': (0, -1)}.get(decision['action'])
+        if vector:
+            cx, cy, reach = width // 2, height // 2, min(width, height) // 5
+            tip = (cx + vector[0] * reach, cy + vector[1] * reach)
+            cv2.arrowedLine(frame, (cx, cy), tip, (0, 0, 0), 8, cv2.LINE_AA, tipLength=.35)
+            cv2.arrowedLine(frame, (cx, cy), tip, (36, 165, 245), 4, cv2.LINE_AA, tipLength=.35)
         cv2.rectangle(frame, (0, 0), (width, 24), (20, 20, 20), -1)
         scale = min(.5, .5 * (width - 16) / max(1, cv2.getTextSize(text, font, .5, 1)[0][0]))
         cv2.putText(frame, text, (8, 17), font, scale, (255, 255, 255), 1, cv2.LINE_AA)
@@ -432,13 +441,17 @@ class Backend:
         shown = ' · '.join(f"{name} {'-' if depths[k] is None else format(depths[k], '.1f')}"
                            for k, name in (('left', '좌'), ('front', '전방'), ('right', '우'))) + ' m'
         text = f"{ACTION_LABEL.get(action, action)} · {REASON_LABEL.get(reason, reason)} ({shown})"
-        side = decision.get('preferred_scan_direction')
-        if side:
-            text += f" · {'왼쪽' if side == 'left' else '오른쪽'}이 더 열려 있음"
+        way = decision.get('avoidance')
+        if way:
+            step = decision['suggested_climb_m'] if way == 'up' else abs(decision['suggested_lateral_m'])
+            text += f" · {AVOID_NAME[way]} 여유 {decision['avoidance_clearance_m'][way]:.1f} m · {step} m {'상승' if way == 'up' else '이동'}"
+        elif reason == 'front_obstacle':
+            text += ' · 좌우·위 모두 막힘'
         if action == 'MOVE_FORWARD':
             text += f" · 제안 속도 {decision['suggested_speed_mps']} m/s"
         level = 'good' if action == 'MOVE_FORWARD' else 'warning' if reason in ('near_obstacle', 'front_obstacle') else 'info'
-        return dict(key=f"{action}:{reason}:{side}", level=level, text=text)
+        return dict(key=f"{action}:{reason}", level=level, text=text,
+                    action=action, label=ACTION_LABEL.get(action, action), reason=REASON_LABEL.get(reason, reason))
 
     def match_targets(self, text):
         """Class names the detectors know that appear in the operator's text."""

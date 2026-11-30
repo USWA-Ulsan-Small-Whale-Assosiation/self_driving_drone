@@ -3,7 +3,7 @@ import { useNow } from '../hooks/useNow'
 import type { DeviceCardProps } from '../lib/contract'
 import { formatAgo, formatDistance } from '../lib/mission'
 
-export function DeviceCard({ status, link, rttMs, distanceM }: DeviceCardProps) {
+export function DeviceCard({ status, link, rttMs, distanceM, positionNote }: DeviceCardProps) {
   const demo = isDemoMode()
   const now = useNow(1000)
   const device = status?.device
@@ -38,9 +38,10 @@ export function DeviceCard({ status, link, rttMs, distanceM }: DeviceCardProps) 
   return (
     <section className="device-card" data-tone={tone} aria-label="기체 상태">
       <header className="dc-status">
-        <h2 className="dc-name">기체 01</h2>
+        <h2 className="dc-name">{device?.name ?? '기체 01'}</h2>
         <span className="dc-state" role="status">{connection}</span>
         {link === 'stale' && <span className="dc-tag is-warning">수신 지연</span>}
+        {positionNote && <span className="dc-tag is-warning">{positionNote}</span>}
       </header>
       <div className="dc-body">
         <dl className="dc-metrics">

@@ -82,6 +82,14 @@ export class HttpApi implements SearchApi {
     return this.request<Finding[]>('GET', `/api/findings${q}`)
   }
 
+  async sendDevicePosition(position: LatLng, accuracyM: number, heading: number | null, speed: number | null) {
+    await this.request('POST', '/api/device/position', { lat: position.lat, lng: position.lng, accuracy: accuracyM, heading, speed })
+  }
+
+  async setDeviceHeading(headingDeg: number | null) {
+    await this.request('POST', '/api/device/heading', { heading: headingDeg })
+  }
+
   videoSource() {
     return { kind: 'mjpeg' as const, url: `${this.baseUrl}/api/stream` }
   }

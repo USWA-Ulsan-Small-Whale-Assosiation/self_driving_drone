@@ -96,7 +96,8 @@ export function useSearchData(api: SearchApi): SearchData {
         sessionId = sid
         const pos = s.device.position
         const flying = s.session?.state === 'running' || s.session?.state === 'stopping'
-        if (pos && flying) {
+        // 기체가 이 컴퓨터면 탐색 전에도 지나온 길을 잰다 (비행 구간이 따로 없다)
+        if (pos && (flying || s.device.positionSource === 'browser')) {
           setTrack((prev) => {
             const last = prev[prev.length - 1]
             if (last && distanceM(last, pos) < 1) return prev

@@ -23,6 +23,7 @@ import { Modal, StatusIcon } from './components/ui'
 import { VideoPanel } from './components/VideoPanel'
 import { config } from './config'
 import { isStacked, useBreakpoint } from './hooks/useBreakpoint'
+import { useBrowserPosition } from './hooks/useBrowserPosition'
 import { useCommand } from './hooks/useCommand'
 import { useEventLog } from './hooks/useEventLog'
 import { useLayout } from './hooks/useLayout'
@@ -117,6 +118,13 @@ function Console() {
     return data.findings.filter((finding) => finding.sessionId === session?.id)
   }, [data.findings, session?.id])
   const devicePos = status?.device.position ?? null
+  // 기체가 이 컴퓨터면(노트북 웹캠 백엔드) 브라우저 위치를 기체 위치로 보낸다
+  const laptop = status?.device.positionSource === 'browser'
+  const browserPosition = useBrowserPosition(api, laptop)
+  let positionNote: string | null = null
+  // 다른 창이 이미 위치를 보내고 있으면 이 창의 권한은 문제가 아니다
+  if (devicePos === null && browserPosition === 'denied') positionNote = '위치 권한 필요'
+  else if (devicePos === null && browserPosition === 'unavailable') positionNote = '위치 확인 불가'
   const linkOk = data.link === 'ok' || data.link === 'stale'
   const readiness = getReadiness(status, data.link, area, data.chat)
   const start = startState(status, readiness, command.busy)
@@ -260,6 +268,15 @@ function Console() {
       return
     }
     setFollow((f) => !f)
+  }
+
+  async function setHeading(headingDeg: number | null) {
+    try {
+      await api.setDeviceHeading?.(headingDeg)
+      await data.refresh()
+    } catch (e) {
+      toast.show(errorMessage(e), 'warning', 2400)
+    }
   }
 
   function reconnectVideo() {
@@ -417,7 +434,12 @@ function Console() {
   // ── 부품에 넘기는 값 (lib/contract.ts) ──────────────────────────────
   function hudProps(video: VideoHudState): FlightHudProps {
     return {
-      video,
+      // 기체가 이 컴퓨터면 영상 출처도 웹캠으로 적는다
+      video: laptop && !demo ? { ...video, caption: '노트북 웹캠 · MJPEG 스트림' } : video,
+      onlineSince: status?.device.online ? status.device.onlineSince : null,
+      onSetHeading: laptop && api.setDeviceHeading ? setHeading : undefined,
+      headingCalibrated: status?.device.headingCalibrated,
+      decision: status?.device.online ? status.decision : null,
       telemetry,
       session,
       slot: videoSlot,
@@ -441,6 +463,8 @@ function Console() {
   const mapProps: MapViewProps = {
     center: config.mapCenter,
     devicePos,
+    // 북쪽 기준을 모르는 상대 각도는 지도에 그리지 않는다
+    headingDeg: status?.device.headingCalibrated === false ? null : status?.device.headingDeg,
     flying: active,
     track: data.track,
     area,
@@ -471,6 +495,7 @@ function Console() {
     onShowVideo: showVideo,
     onLocateDevice: locateDevice,
     canLocate: devicePos !== null,
+    positionNote,
   }
 
   const controlProps: ControlPanelProps = {

@@ -59,6 +59,11 @@ export interface FlightHudProps {
   compact: boolean // 휴대폰·좁은 화면: 속도 · 72px 나침반 · 경과만
   showHud: boolean // H 키 / 도구 막대. 꺼도 실제 영상인지 알리는 배지와 문구는 남긴다
   showReticle: boolean // 도구 막대 '기준선'. 영상이 main일 때만 그린다
+  onlineSince?: number | null // 세션이 없을 때 '경과' 자리에 보여 줄 연결 시작 시각
+  // 나침반이 없는 기체(노트북)일 때만 넘긴다: 지금 보는 방향을 한 번 알려 주면 그 뒤로는 회전을 따라간다. null이면 기준을 지운다
+  onSetHeading?: (headingDeg: number | null) => void
+  headingCalibrated?: boolean // false면 headingDeg는 시작 방향 기준 상대 각도
+  decision?: BackendStatus['decision'] // 판단 알고리즘의 최신 제안 (회피·상승·전진·정지). 영상 위에 표시한다
 }
 
 export interface TelemetryStripProps {
@@ -100,6 +105,7 @@ export interface MapViewProps {
   devicePos: LatLng | null
   flying: boolean
   track: LatLng[]
+  headingDeg?: number | null // 알려진 기체 방향. 없으면 궤적의 마지막 이동으로 계산한다
   area: LatLng[] | null
   areaLocked: boolean // 탐색 중에는 범위를 바꿀 수 없다
   onAreaChange: (area: LatLng[] | null) => void
@@ -129,6 +135,7 @@ export interface DeviceCardProps {
   onShowVideo: () => void // [영상 크게]
   onLocateDevice: () => void // [기체 위치로]
   canLocate: boolean // 기체 위치를 알 때만
+  positionNote?: string | null // 이 컴퓨터의 위치를 못 받을 때의 짧은 사유
 }
 
 export interface ControlPanelProps {
@@ -175,7 +182,7 @@ export interface TargetChatProps {
 }
 
 // ── 이벤트 기록 ───────────────────────────────────────────────────────
-export type LogKind = 'link' | 'device' | 'session' | 'command' | 'finding' | 'chat' | 'area' | 'video'
+export type LogKind = 'link' | 'device' | 'session' | 'command' | 'finding' | 'chat' | 'area' | 'video' | 'decision'
 
 export interface LogEntry {
   id: number

@@ -94,6 +94,19 @@ export function useEventLog({ link, status, findings, video, videoHidden }: {
     }
   }, [findings, openedAt, push])
 
+  // 판단 알고리즘: 판단(행동·이유)이 바뀔 때만 남긴다. 처음 본 판단도 한 줄 남긴다
+  const decisionKey = status?.decision?.key ?? null
+  const decisionLevel = status?.decision?.level ?? 'info'
+  const decisionText = status?.decision?.text ?? ''
+  const prevDecision = useRef<string | null>(null)
+  useEffect(() => {
+    if (decisionKey === null || prevDecision.current === decisionKey) return
+    prevDecision.current = decisionKey
+    push(decisionLevel, 'decision', decisionText)
+    // 거리 숫자만 바뀐 문장으로는 다시 남기지 않는다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [decisionKey, push])
+
   // 영상: 연결됨 ↔ 끊김만 남긴다 (연결 시도 중은 남기지 않는다)
   const prevVideo = useRef<VideoState>('off')
   const hiddenRef = useRef(videoHidden)

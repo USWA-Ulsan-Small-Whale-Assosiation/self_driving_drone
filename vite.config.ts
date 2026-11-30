@@ -12,10 +12,12 @@ export default defineConfig(({ command, mode }) => {
     console.warn('\n[주의] 백엔드 주소가 없어요. .env.local에 BACKEND_URL을 적어야 관제 화면이 서버에 붙어요.\n')
   }
 
-  // https 페이지에서 http 백엔드를 부르면 브라우저가 막아요. 내 컴퓨터 주소만 http를 허용해요
-  const url = env.VITE_API_BASE_URL ?? ''
-  if (command === 'build' && url && !/^https:\/\/[^/]+/.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.test(url)) {
-    throw new Error(`VITE_API_BASE_URL은 https:// 로 시작해야 해요 (지금: "${url}")`)
+  const url = env.VITE_API_BASE_URL
+  if (command === 'build' && url) {
+    const parsed = URL.parse(url)
+    if (!parsed || !['http:', 'https:'].includes(parsed.protocol)) {
+      throw new Error('VITE_API_BASE_URL에는 HTTP 또는 HTTPS 주소를 입력하세요.')
+    }
   }
 
   return {
