@@ -28,6 +28,7 @@ import cv2
 from PIL import Image
 
 from . import webcam
+from .geo import target_position
 from .matcher import Matcher
 from .pipeline import Pipeline
 from .yaw import YawTracker
@@ -296,16 +297,23 @@ class Backend:
         with self.lock:
             label = self.queries[0]['label'] if self.queries else '사람'
             position = self.position and dict(lat=self.position['lat'], lng=self.position['lng'])
+            heading = None if self.north is None else (self.north + self.yaw) % 360
+        # 대상이 있는 곳: 촬영 위치에서 웹캠 방향 + 화면 속 가로 각도로 추정 거리만큼 나간 지점.
+        # 북쪽 기준(나침반)을 받았고 거리가 추정된 경우에만 계산한다
+        target = target_position(position, heading, best['bbox_xyxy'], result['image_size']['width'], self.args.hfov, depth)
         reason = (f"찾는 대상 {label} · {name} · {basis} 탐지 신뢰도 {best['confidence']:.0%} ({MODEL_LABEL[best['source_model']]}). "
                   + (f"거리 약 {depth:.1f} m (Depth Anything V2, {'이 카메라로 배율을 보정한' if self.engine.depth.metadata['calibrated'] else '보정되지 않은'} 추정값). "
                      if depth is not None else "거리는 추정하지 못했습니다. ")
                   + (f"같은 화면의 다른 후보 {len(hits) - 1}개. " if len(hits) > 1 else "")
+                  + (f"대상 추정 위치는 촬영 지점에서 {target['bearing_deg']}° 방향 {target['distance_m']:.1f} m. " if target else "")
                   + f"판단: {decision['action']} ({decision['reason']}).")
         finding_id = uuid4().hex[:12]
         image = self.encode(self.annotate(bgr.copy(), result))
         finding = dict(id=finding_id, sessionId=session_id, ts=int(captured_at * 1000),
                        imageUrl=f"/api/findings/{finding_id}.jpg", score=best['match_score'],
-                       reason=reason, position=position)
+                       reason=reason, position=position,
+                       targetPosition=target and dict(lat=target['lat'], lng=target['lng']),
+                       targetDistanceM=target and target['distance_m'], targetBearingDeg=target and target['bearing_deg'])
         with self.lock:
             if self.findings and finding['ts'] <= self.findings[-1]['ts']:
                 finding['ts'] = self.findings[-1]['ts'] + 1  # the console pages by ts

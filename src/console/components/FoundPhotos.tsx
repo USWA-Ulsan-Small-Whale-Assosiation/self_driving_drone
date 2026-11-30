@@ -300,6 +300,15 @@ function FindingDetails({ finding: f, findings, onSelect, onLocate }: {
             <dt>촬영 위치</dt>
             <dd className={coords ? 'mono' : 'muted'}>{coords ?? '위치 정보 없음 · 사진만 볼 수 있습니다'}</dd>
           </div>
+          {f.targetPosition && (
+            <div>
+              <dt>발견 위치 (추정)</dt>
+              <dd className="mono">
+                {formatCoord(f.targetPosition.lat)}, {formatCoord(f.targetPosition.lng)}
+                {f.targetDistanceM != null && f.targetBearingDeg != null && ` · 촬영 지점에서 ${f.targetBearingDeg}° 방향 ${f.targetDistanceM.toFixed(1)} m`}
+              </dd>
+            </div>
+          )}
         </dl>
       </div>
 

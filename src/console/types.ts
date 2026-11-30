@@ -68,7 +68,16 @@ export interface Finding {
   score: number // 0 ~ 1
   reason: string // AI가 그렇게 판단한 근거
   position: LatLng | null // 촬영 위치. 모르면 null
+  // 아래 셋은 보내는 백엔드만: 대상이 있는 곳의 추정 위치 (촬영 위치 + 카메라 방향 + 추정 거리). 지도 핀은 이 자리에 꽂는다
+  targetPosition?: LatLng | null
+  targetDistanceM?: number | null // 촬영 위치에서 대상까지 거리
+  targetBearingDeg?: number | null // 촬영 위치에서 본 대상 방향 (0 = 북)
 }
 
 // 실시간 영상. 실제 백엔드는 ESP 카메라 프레임을 MJPEG로 내보낸다.
 export type VideoSource = { kind: 'mjpeg'; url: string } | { kind: 'file'; url: string }
+
+// 탐지 결과를 지도에 꽂는 자리: 대상의 추정 위치를 알면 그곳, 모르면 촬영 위치
+export function findingPin(f: Finding): LatLng | null {
+  return f.targetPosition ?? f.position
+}

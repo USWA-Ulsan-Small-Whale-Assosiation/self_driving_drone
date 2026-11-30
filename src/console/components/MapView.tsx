@@ -9,24 +9,25 @@ import { bearingDeg } from '../lib/geo'
 import { formatArea, formatTime } from '../lib/labels'
 import { polygonAreaM2, simplify } from '../lib/polygon'
 import { POINT_MODE_KEYS, shortcutKey, type ShortcutId } from '../lib/shortcuts'
-import type { LatLng } from '../types'
+import { findingPin, type LatLng } from '../types'
 
 // 이보다 작은 범위는 손이 미끄러진 것으로 보고 버린다
 const MIN_AREA_M2 = 100
 // 손으로 그린 선을 이 픽셀 오차 안에서 단순하게 만든다
 const SIMPLIFY_PX = 3
 
-// 핀은 22–28px로 보이지만 누르는 자리는 44px (손가락 크기). 남는 자리는 투명하다
+// 발견 위치 핀: 물방울 모양이고 뾰족한 끝이 그 지점을 가리킨다 (기체 표시와 같은 자리여도 위로 솟아 가려지지 않는다).
+// 핀은 26–30px로 보이지만 누르는 자리는 44px (손가락 크기). 남는 자리는 투명하다
 function findingIcon(ordinal: number, selected: boolean) {
-  let pinClassName = 'pin pin-number'
+  let pinClassName = 'pin pin-number pin-drop'
   if (selected) {
     pinClassName += ' is-selected'
   }
   return L.divIcon({
     className: 'map-icon',
-    html: `<div class="${pinClassName}" aria-hidden="true">${ordinal}</div>`,
+    html: `<div class="${pinClassName}" aria-hidden="true"><span>${ordinal}</span></div>`,
     iconSize: [44, 44],
-    iconAnchor: [22, 22],
+    iconAnchor: [22, 44],
   })
 }
 
@@ -653,8 +654,9 @@ export function MapView({
   }, [map, area, lassoOn, onFollowChange, compact, slot, follow])
 
   const selected = findings.find((f) => f.id === selectedFindingId)
-  const selLat = selected?.position?.lat
-  const selLng = selected?.position?.lng
+  const selPin = selected ? findingPin(selected) : null
+  const selLat = selPin?.lat
+  const selLng = selPin?.lng
   useEffect(() => {
     if (!map || lassoOn || selLat === undefined || selLng === undefined) return
     const target = `${selectedFindingId}:${selLat}:${selLng}:${locateRequest}`
@@ -731,8 +733,9 @@ export function MapView({
   // 결과 위치: 고른 탐지 결과가 있으면 그곳으로, 없으면 위치가 있는 탐지 결과를 모두 보이게 한다
   const located: LatLng[] = []
   for (const finding of findings) {
-    if (finding.position) {
-      located.push(finding.position)
+    const pin = findingPin(finding)
+    if (pin) {
+      located.push(pin)
     }
   }
   const canShowResults = selLat !== undefined || located.length > 0
@@ -975,7 +978,8 @@ export function MapView({
         {track.length > 1 && <Polyline positions={track} pathOptions={{ className: 'track', weight: 2.5 }} interactive={false} />}
 
         {findingMarkers.map(({ finding, ordinal, icon: markerIcon }) => {
-          if (!finding.position) {
+          const pin = findingPin(finding)
+          if (!pin) {
             return null
           }
           function selectMarker() {
@@ -983,24 +987,35 @@ export function MapView({
               onSelectFinding(finding)
             }
           }
+          const estimated = Boolean(finding.targetPosition)
           return (
             <Marker
               key={finding.id}
-              position={[finding.position.lat, finding.position.lng]}
+              position={[pin.lat, pin.lng]}
               icon={markerIcon}
-              alt={`후보 ${ordinal}, 일치도 ${Math.round(finding.score * 100)}%`}
+              alt={`후보 ${ordinal} ${estimated ? '발견 위치(추정)' : '촬영 위치'}, 일치도 ${Math.round(finding.score * 100)}%`}
               title={`후보 ${ordinal}`}
               eventHandlers={{ click: selectMarker }}
-              zIndexOffset={finding.id === selectedFindingId ? 900 : 500}
+              zIndexOffset={finding.id === selectedFindingId ? 1200 : 1100}
             >
-              <Tooltip direction="top" offset={[0, -14]} className="map-tip">
+              <Tooltip direction="top" offset={[0, -38]} className="map-tip">
                 <span className="map-tip-k">후보 {ordinal}</span>
                 <b className="map-tip-v">일치도 {Math.round(finding.score * 100)}%</b>
+                <span className="map-tip-k">
+                  {estimated
+                    ? `발견 위치(추정)${finding.targetDistanceM != null ? ` · 촬영 지점에서 ${finding.targetDistanceM.toFixed(1)} m` : ''}`
+                    : '촬영 위치'}
+                </span>
                 <span className="map-tip-t">{formatTime(finding.ts)}</span>
               </Tooltip>
             </Marker>
           )
         })}
+
+        {/* 고른 결과: 촬영 지점에서 대상의 추정 위치까지 선으로 잇는다 */}
+        {selected?.position && selected.targetPosition && (
+          <Polyline positions={[selected.position, selected.targetPosition]} pathOptions={{ className: 'finding-ray', weight: 2, dashArray: '4 4' }} interactive={false} />
+        )}
 
         {devicePos && <Marker position={[devicePos.lat, devicePos.lng]} icon={icon} zIndexOffset={1000} interactive={false} />}
       </MapContainer>
