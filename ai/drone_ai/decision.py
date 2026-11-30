@@ -29,8 +29,8 @@ def regions(depth, maximum):
 
 
 def indoor_regions(depth, limit=10.):
-    # NYU supervision used valid depths up to 10 m (`limit`, in the same scaled
-    # metres as `depth`). A locally missing patch or a small nearby surface can
+    # Depths beyond the model's trained range (`limit`, in the same scaled metres
+    # as `depth`) are treated as missing. A locally missing patch or a small nearby surface can
     # be hidden by a whole-sector percentile.
     bounded = np.where(depth <= limit, depth, np.nan)
     out = regions(bounded, math.inf)

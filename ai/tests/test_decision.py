@@ -28,7 +28,7 @@ class DecisionTest(unittest.TestCase):
             self.check(indoor_regions(self.depth), 'insufficient_depth')
 
     def test_scaled_limit(self):
-        # With a calibration scale of 0.5 the trained 10 m range ends at 5 scaled metres.
+        # The limit is the model's trained range in scaled metres; beyond it depth counts as missing.
         self.depth[30:37, 70:78] = 6.
         self.check(indoor_regions(self.depth), 'front_depth_above_experimental_margin')
         self.check(indoor_regions(self.depth, 5.), 'insufficient_depth')

@@ -2,11 +2,12 @@
   "source_commit": "a561b849ebae10a6f5ef49e26c83cbbcd36c71bf",
   "models": {
     "indoor": {
-      "file": "nyu-indoor-large.pth",
-      "sha256": "ca2792a4f809467dd20e6c5053f99a65547e957b09ff958c0c64f91993a3711a",
-      "size": 1341416593,
-      "training_run": "20261130-104435-e74c35",
-      "training_data": "NYU Depth V2"
+      "file": "indoor-large.pth",
+      "sha256": "6f82ff2bc543ac02ddff4aa31fa363676a8305dd3ccf04e80e2af115a044cb6d",
+      "size": 1341401882,
+      "repo": "depth-anything/Depth-Anything-V2-Metric-Hypersim-Large",
+      "revision": "79720800638389a78b2defc92caa885104f69974",
+      "source_file": "depth_anything_v2_metric_hypersim_vitl.pth"
     },
     "outdoor": {
       "file": "outdoor-large.pth",

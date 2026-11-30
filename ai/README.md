@@ -1,6 +1,6 @@
 # 드론 AI (인식 · 거리 추정 · 판단 · 관제 백엔드)
 
-USWA 자율주행 드론 프로젝트의 AI 부분이다. 두 YOLO 가중치와 NYU로 파인튜닝한 실내 거리 추정 모델, SigLIP2 대상 매칭을 함께 사용하고, 관제 프론트(레포 루트)가 쓰는 API를 웹캠으로 제공한다.
+USWA 자율주행 드론 프로젝트의 AI 부분이다. 두 YOLO 가중치와 Depth Anything V2 Metric 거리 추정 모델, SigLIP2 대상 매칭을 함께 사용하고, 관제 프론트(레포 루트)가 쓰는 API를 웹캠으로 제공한다.
 
 ## 폴더 구조
 
@@ -26,16 +26,14 @@ ai/
 
 ## 설치와 실행
 
-Git LFS를 설치하고 다음 명령으로 프로젝트와 실내 모델(1.34 GB)을 받는다. 아래 명령은 모두 `ai/` 폴더에서 실행한다.
+다음 명령으로 프로젝트를 받는다. 아래 명령은 모두 `ai/` 폴더에서 실행한다.
 
 ```sh
-git lfs install
 git clone --branch main https://github.com/USWA-Ulsan-Small-Whale-Assosiation/self_driving_drone.git
 cd self_driving_drone/ai
-git lfs pull
 ```
 
-기존 사용자라면 `main` 브랜치에서 `git pull --ff-only` 후 `git lfs pull`을 실행한다. 아래의 `scripts/download_depth.py indoor`는 받은 가중치의 SHA-256을 검증한다. 실외용 가중치는 `scripts/download_depth.py outdoor`로 받는다. Python 3.11 또는 3.12를 권장한다.
+거리 추정 가중치(실내 1.34 GB)는 레포에 없고 `scripts/download_depth.py indoor`가 공식 Depth Anything V2 Metric(Hypersim) 가중치를 받아 SHA-256을 검증한다. 실외용 가중치는 `scripts/download_depth.py outdoor`로 받는다. Python 3.11 또는 3.12를 권장한다.
 
 **Windows**
 ```powershell
@@ -103,4 +101,4 @@ BACKEND_URL=http://127.0.0.1:8080 npm run dev
 
 **장애물 회피·고도 상승** — 전방이 정지 기준 거리 안에서 막히면 멈추기만 하지 않고 비켜 갈 방향을 제안한다(`drone_ai/decision.py`). 왼쪽·오른쪽과 위(화면 가운데 열의 위쪽 1/3) 중 가장 가까운 면이 정지 기준보다 0.5 m 넘게 먼 방향만 후보가 되고, 그중 가장 열린 쪽을 고른다: `AVOID_LEFT`/`AVOID_RIGHT`(옆으로 0.5 m, `suggested_lateral_m`) 또는 `CLIMB`(0.5 m 상승, `suggested_climb_m`). 세 방향이 모두 막혔거나 어느 쪽이든 0.75 m 안에 장애물이 있으면 `HOLD`다. 관제 화면에는 영상 위쪽에 판단 표시(화살표 아이콘 + `왼쪽 회피 제안` 등)가 뜨고, 영상 가운데에 그 방향 화살표가 그려지며, 이벤트 로그에 `판단` 항목으로 남는다. 위쪽 여유는 카메라가 보는 범위 안에서만 알 수 있어 화면 밖 천장·전선은 보지 못한다. 다른 판단과 마찬가지로 제안일 뿐 기체에 명령을 보내지 않는다.
 
-실내 판단에는 학습·평가 범위인 0 초과 10m 이하만 사용한다. 각 방향을 4×4로 나누고, 한 칸이라도 유효 픽셀이 90% 미만이면 HOLD한다. 각 칸의 하위 5% 깊이 중 가장 가까운 값으로 기존 정지·전진 제안 기준을 검사한다. 바닥이나 천장이 포함되면 보수적으로 멈출 수 있고, 아주 가는 장애물이나 연기 속 오추정은 여전히 놓칠 수 있다. 추정 거리는 카메라 축 방향의 깊이이며 비행 명령은 실행하지 않는다.
+실내 판단에는 모델의 학습 범위인 0 초과 20m 이하만 사용한다. 각 방향을 4×4로 나누고, 한 칸이라도 유효 픽셀이 90% 미만이면 HOLD한다. 각 칸의 하위 5% 깊이 중 가장 가까운 값으로 기존 정지·전진 제안 기준을 검사한다. 바닥이나 천장이 포함되면 보수적으로 멈출 수 있고, 아주 가는 장애물이나 연기 속 오추정은 여전히 놓칠 수 있다. 추정 거리는 카메라 축 방향의 깊이이며 비행 명령은 실행하지 않는다.

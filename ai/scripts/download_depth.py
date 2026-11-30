@@ -19,7 +19,7 @@ def download(entry):
                 print("Verified:", target.name)
                 return
     if "repo" not in entry:
-        raise SystemExit(f"프로젝트 폴더에서 git lfs pull을 실행해 {target.name}을 받으세요. SHA-256: {expected}")
+        raise SystemExit(f"{target.name}은 내려받을 주소가 없습니다. 직접 models/depth-anything-v2에 넣으세요. SHA-256: {expected}")
     url = "https://huggingface.co/{repo}/resolve/{revision}/{source_file}".format(**entry)
     print("Downloading:", target.name, flush=True)
     with NamedTemporaryFile(dir=ROOT, delete=False) as temp:

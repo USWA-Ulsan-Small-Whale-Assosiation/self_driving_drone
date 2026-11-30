@@ -61,7 +61,7 @@ class MetricDepth:
         self.device=device
         import cv2
         if input_size is None:
-            input_size = 378 if mode == "indoor" else 518
+            input_size = 518
         self.input_size=input_size
         self.mode=mode
         model_max_depth=20.0 if mode=='indoor' else 80.0
@@ -81,12 +81,12 @@ class MetricDepth:
             raise ValueError('거리 보정 배율은 0.1~10 사이여야 합니다.')
         # Everything downstream sees scaled metres, so the range limits scale with it.
         self.max_depth=model_max_depth*self.scale
-        self.trained_limit=(10. if mode=='indoor' else model_max_depth)*self.scale
+        self.trained_limit=model_max_depth*self.scale
         sys.path.insert(0,str(ROOT/'vendor/depth_anything_v2_metric/metric_depth'))
         from depth_anything_v2.dpt import DepthAnythingV2
         from depth_anything_v2.util.transform import Resize,NormalizeImage,PrepareForNet
         self.transforms=[Resize(width=input_size,height=input_size,resize_target=False,
-                                keep_aspect_ratio=True,ensure_multiple_of=14,resize_method='lower_bound',image_interpolation_method=cv2.INTER_AREA if mode=="indoor" else cv2.INTER_CUBIC),
+                                keep_aspect_ratio=True,ensure_multiple_of=14,resize_method='lower_bound',image_interpolation_method=cv2.INTER_CUBIC),
                          NormalizeImage(mean=[.485,.456,.406],std=[.229,.224,.225]),PrepareForNet()]
         self.model=DepthAnythingV2(encoder='vitl',features=256,out_channels=[256,512,1024,1024],max_depth=model_max_depth)
         self.model.load_state_dict(torch.load(path,map_location='cpu',weights_only=True),strict=True)
